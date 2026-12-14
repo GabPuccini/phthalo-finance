@@ -115,10 +115,13 @@ files are plain JSON and importing one restores everything exactly.
 
 ## The screens
 
-* **Home.** Net worth, large, top left, with the change over the chosen period and a line
-  you can drag a finger along to read any day. Below it, every account as a card with its
-  category badge, and a progress bar for any account with a goal. The add button sits in
-  the corner.
+* **Home.** A search box, then net worth, large, top left, with the change over the chosen
+  period and a line you can drag a finger along to read any day. Below it, every account in
+  one panel with its category tile, and a progress bar for any account with a goal. The
+  chip above the list shows one category at a time, and the search box narrows the list as
+  you type. The add button sits in the corner on a phone and in the header on a computer.
+  Until the first entry is recorded, a welcome card at the top takes the balance of one
+  account, loads the demo data or restores a backup.
 * **An account.** Tap a card. With a goal you get a ring showing how far you are, what is
   saved and what remains, the target date and how long is left, and what you need to put
   in each day, week and month to arrive on time. Records lists every entry; tap one to
@@ -127,7 +130,13 @@ files are plain JSON and importing one restores everything exactly.
 * **Insights.** The analysis charts, which you can switch on and off and reorder.
 * **Plan.** A long term plan, worked out month by month and checked against your real
   accounts. See the next section.
-* **Activity.** Every entry across every account, newest first.
+* **Activity.** Every entry across every account, newest first, with a search box that
+  matches account names, notes and amounts.
+* **Settings.** A card at the top says when a backup was last exported, then the backup,
+  theme, price and sample data controls.
+
+On a wide screen the tabs become a rail down the left side and Home sets the asset and
+debt totals beside the net worth chart.
 * **Settings.** Backups, the theme, prices, and the demo data.
 
 ## The plan
@@ -163,25 +172,28 @@ default accounts. Every figure in it can be changed on the tab.
 
 ## How it looks, and why
 
-The dark theme takes after the Proton sign in screen: a deep navy and violet background
-with a soft violet glow behind the top of the page, cards with a fine light edge, text
-boxes with a clear grey outline, and crisp white text. One accent colour, Proton's bright
-violet, is used for everything you can tap and for any chart that has a single series:
-the net worth line, the goal rings and progress bars, the account bars. A light theme
-mirrors it. The app follows your phone's setting, and uses dark when there is none.
+The dark theme takes after the Proton sign in screen and the Proton Pass window: a near
+black background with a soft violet glow, rounded panels with a fine light edge, text
+boxes with a clear grey outline, a violet outlined search box, round icon buttons, a
+lavender Edit pill and crisp white text. One accent colour, a bright violet, is used for
+everything you can tap and for any chart that has a single series: the net worth line,
+the progress bars and the account bars. Goal rings on an account are teal. A light theme
+mirrors it all. The app follows your phone's setting, and uses dark when there is none.
 
-The category badges are rounded squares lit from the top left, in the manner of a row of
-app icons, and the theme button is a half filled circle. These are drawn for this app in
-that style; nothing is copied from Proton's own logos.
+The category tiles are rounded squares tinted with the category, with the glyph in a
+bright step of the same colour, as in the Pass item list. The theme button is a half
+filled circle. These are drawn for this app in that style; nothing is copied from
+Proton's own logos or icons.
 
 Colour does one job in each place it appears, and means the same thing everywhere:
 
 * **Violet** is the interface, and single series data.
-* **Green and red** mean money in and money out, gains and losses, ahead and behind.
-  Red is also the debt.
+* **Teal and green, and red** mean money in and money out, gains and losses, ahead and
+  behind. Teal is the text colour for a gain, green the bar for money in. Red is also the
+  debt.
 * **Five category colours** (orange crypto, teal property savings, blue investments,
-  amber precious metals, pink cash) appear only on the allocation bar and on the
-  badge beside each account, so a colour always means a category.
+  amber precious metals, pink cash) appear only on the allocation bars and on the
+  tile beside each account, so a colour always means a category.
 
 None of that was picked by eye. Every text colour was measured against every background
 it sits on in both themes and reaches WCAG AA, 4.5 to 1. The category colours come from a

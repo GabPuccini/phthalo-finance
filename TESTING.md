@@ -71,7 +71,7 @@ The site is served from the **parent** directory, so every page loads from
 
 | # | Step | Result |
 | --- | --- | --- |
-| 1 | First load, empty storage | **Pass.** Net worth `£0.00`, the ten default accounts, a labelled empty state on the chart and on all four Insights charts, the welcome message, no reload, clean console. |
+| 1 | First load, empty storage | **Pass.** Net worth `£0.00`, the ten default accounts, a labelled empty state on the chart and on all four Insights charts, the welcome card, no reload, clean console. |
 | 2 | Load the demo data | **Pass.** Plausible net worth, the hero line drawn, four goal progress bars visible on Home, every Insights chart drawn with a finding for a title and a table of its numbers, account bars in one colour with debt in red. |
 | 3 | Add money to three accounts | **Pass.** Net worth moved by exactly £1,750.75 with no reload. The add button lists all ten accounts. |
 | 4 | Withdraw, including too much | **Pass.** A normal withdrawal went through. £999,999 from a few thousand warned "below zero" and kept the form open. |

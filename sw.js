@@ -20,7 +20,7 @@
  * subfolder on GitHub Pages, not from the domain root.
  */
 
-const CACHE_VERSION = 'abac3d99d2be';
+const CACHE_VERSION = 'e1498d84cc00';
 const CACHE_NAME = `phthalo-finance-${CACHE_VERSION}`;
 
 const PRECACHE = [

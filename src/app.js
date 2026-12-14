@@ -20,6 +20,7 @@ import {
   addDays,
   averageMonthlyRepayment,
   balancesAt,
+  categoryKey,
   checkWithdrawal,
   dateToISO,
   describeTimeRemaining,
@@ -227,15 +228,9 @@ function boot() {
   const loaded = store.load(today);
 
   if (loaded.status === store.STATUS.FIRST_RUN) {
+    // The Home screen shows the welcome card until the first entry is recorded.
     app.state = emptyStateWithDefaults(today);
     store.save(app.state);
-    addBanner({
-      kind: 'info',
-      key: 'welcome',
-      title: 'Welcome. Everything stays on this device',
-      body: 'Nothing is sent anywhere and there is no account to create. Load the demo data in '
-        + 'Settings to see every chart working, or tap the plus button to add your own money.'
-    });
   } else if (loaded.status === store.STATUS.DISABLED) {
     app.state = emptyStateWithDefaults(today);
     app.saveBlocked = true;
@@ -363,6 +358,7 @@ function render() {
     // sit in view, so the floating button would only cover them.
     const viewing = app.view === 'account' ? accountById(app.accountId) : null;
     fab.hidden = !['home', 'activity', 'account'].includes(app.view)
+      || (app.view === 'home' && !app.state.accounts.length)
       || (viewing && (viewing.archived || app.accountTab === 'overview'));
 
     if (app.view === 'home') renderHome();
@@ -385,6 +381,7 @@ function contentWidth(el) {
 
 function accountCard(account, entry, today) {
   const isDebt = account.type === 'liability';
+  const category = isDebt ? 'Debt' : account.category;
   const value = isDebt ? -entry.valuePence : entry.valuePence;
   let meta;
   if (account.type === 'quantity') {
@@ -398,36 +395,158 @@ function accountCard(account, entry, today) {
 
   let progress = '';
   const p = account.goal ? goalProgress(account, entry.valuePence, today) : null;
-  if (p) {
+  if (p && !account.archived) {
     const pct = Math.round(p.percent);
-    const left = p.isDebt ? `${pct}% paid off` : `${pct}%`;
-    const right = p.reached ? 'Target reached'
-      : `${formatMoney(p.remainingPence, { showPence: false })} to go`;
+    const goal = p.reached ? 'Target reached'
+      : p.isDebt ? `${pct}% paid off` : `${pct}% of ${formatMoney(p.targetPence, { showPence: false })}`;
+    // A quantity keeps its units in view; a debt keeps its rate.
+    if (account.type === 'quantity') meta = `${meta}, ${goal}`;
+    else if (isDebt && account.interestRatePct) meta = `${meta}, ${goal}`;
+    else meta = goal;
     progress = `
       <span class="account-progress">
         <span class="progress" role="img" aria-label="${pct} percent of the goal"><span style="width:${Math.max(p.percent, p.percent > 0 ? 2 : 0).toFixed(1)}%"></span></span>
-        <span class="progress-row"><span>${esc(left)}</span><span>${esc(right)}</span></span>
       </span>`;
   }
+  const shownMeta = account.archived ? 'Archived' : meta;
 
   return `
-    <li>
+    <li data-category="${esc(category)}" data-search="${esc(`${account.name} ${category} ${shownMeta}`.toLowerCase())}">
       <button type="button" class="account-card${account.archived ? ' is-archived' : ''}"
               data-action="open-account" data-arg="${esc(account.id)}">
-        ${account.archived ? `<span class="badge badge-archived" aria-hidden="true">${icon.archive}</span>` : badge(isDebt ? 'Debt' : account.category)}
+        ${account.archived ? `<span class="badge badge-archived" aria-hidden="true">${icon.archive}</span>` : badge(category)}
         <span class="account-main">
           <span class="account-name">${esc(account.name)}</span>
-          <span class="account-meta">${esc(account.archived ? 'Archived' : meta)}</span>
+          <span class="account-meta">${esc(shownMeta)}</span>
+          ${progress}
         </span>
         <span class="account-value${value < 0 ? ' is-negative' : ''}">${esc(account.archived ? '' : formatMoney(value))}</span>
-        ${account.archived ? '' : progress}
       </button>
     </li>`;
+}
+
+/** Accounts a first balance can go straight into: money in pounds, or a debt. */
+function welcomeAccounts() {
+  return activeAccounts(app.state).filter((a) => a.type === 'balance' || a.type === 'liability');
+}
+
+/** The first screen, laid out like the Proton sign in card. Shown until
+    the first entry is recorded. */
+function welcomeCard() {
+  const tiles = ['Cash', 'Property savings', 'Investments', 'Crypto', 'Precious metals', 'Debt'];
+  const choices = welcomeAccounts();
+  const form = choices.length ? `
+        <form class="welcome-form" data-form="welcome" novalidate>
+          <div class="field">
+            <label for="welcome-account">First account</label>
+            <select class="select" id="welcome-account" name="account">
+              ${choices.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="welcome-balance">Balance today</label>
+            <input class="input" id="welcome-balance" name="balance" type="text" inputmode="decimal"
+                   placeholder="£0.00" autocomplete="off">
+            <p class="field-error" data-error="balance" hidden></p>
+          </div>
+          <p class="welcome-note">For a debt, enter what you owe. Nothing is kept online, so export a backup from Settings now and then.</p>
+          <button type="submit" class="button is-primary is-block">Get started</button>
+        </form>` : `
+        <div class="welcome-form">
+          <button type="button" class="button is-primary is-block" data-action="add-account">Add your first account</button>
+        </div>`;
+  return `
+    <div class="welcome">
+      <section class="welcome-card" aria-labelledby="welcome-title">
+        <h2 class="welcome-title" id="welcome-title">Welcome to Phthalo</h2>
+        <p class="welcome-lead">Record what one account holds today to begin. It stays on this device.</p>
+        ${form}
+        <p class="welcome-alt">Just looking? <button type="button" class="link" data-action="load-demo">Load the demo data</button></p>
+        <div class="welcome-rule" role="presentation"></div>
+        <p class="welcome-alt" style="margin-top:0"><button type="button" class="link" data-action="import-json">Restore from a backup file</button></p>
+      </section>
+      <div class="welcome-tiles" aria-hidden="true">${tiles.map((c) => badge(c, 'small')).join('')}</div>
+      <p class="welcome-tag">Phthalo. Private by default.</p>
+    </div>`;
+}
+
+function handleWelcomeSubmit(form) {
+  clearErrors(form);
+  const data = new FormData(form);
+  const account = welcomeAccounts().find((a) => a.id === String(data.get('account') || ''));
+  if (!account) { setFieldError(form, 'balance', 'Choose an account first.'); return; }
+  const parsed = parseMoneyToPence(String(data.get('balance') || ''));
+  if (!parsed.ok) { setFieldError(form, 'balance', parsed.error); return; }
+  commit((draft) => {
+    draft.transactions.push({
+      id: nextId('tx'), accountId: account.id, date: todayISO(), direction: 'in',
+      amountPence: parsed.pence, unitsE8: 0, unitPricePence: null,
+      note: 'Opening balance', createdAt: new Date().toISOString()
+    });
+  }, { silent: true });
+  dropBanners('welcome');
+  render();
+}
+
+/** Wide screens only: assets by category, and what is owed. */
+function summaryCards(totals, accounts, entryFor) {
+  const byCategory = new Map();
+  for (const a of accounts) {
+    if (a.type === 'liability') continue;
+    const v = entryFor(a).valuePence;
+    if (v > 0) byCategory.set(a.category, (byCategory.get(a.category) || 0) + v);
+  }
+  const parts = Array.from(byCategory.entries()).sort((x, y) => y[1] - x[1]);
+  const sum = parts.reduce((n, [, v]) => n + v, 0) || 1;
+  const words = parts.map(([c, v]) => `${c} ${Math.round((v / sum) * 100)} percent`).join(', ');
+  const bar = parts.length ? `<div class="share-bar" role="img" aria-label="${esc(`Assets by category: ${words}`)}">
+      ${parts.map(([c, v]) => `<span style="flex:${v} 1 0;background:var(--cat-${categoryKey(c)})" title="${esc(c)}"></span>`).join('')}
+    </div>` : '';
+  const debts = accounts.filter((a) => a.type === 'liability');
+  return `
+    <section class="summary-card" aria-label="Assets">
+      <p class="summary-label">Assets</p>
+      <p class="summary-value">${esc(formatMoney(totals.assetsPence))}</p>
+      ${bar}
+    </section>
+    <section class="summary-card" aria-label="Owed">
+      <p class="summary-label">Owed</p>
+      <p class="summary-value${totals.liabilitiesPence > 0 ? ' is-negative' : ''}">${esc(formatMoney(totals.liabilitiesPence))}</p>
+      <p class="summary-note">${debts.length ? `Across ${debts.length} debt${debts.length === 1 ? '' : 's'}` : 'Nothing owed'}</p>
+    </section>`;
+}
+
+/** Search and the category chip hide rows in place, so typing never loses focus. */
+function applyHomeFilter() {
+  const host = byId('view-home');
+  if (!host) return;
+  const query = (app.homeQuery || '').trim().toLowerCase();
+  const category = app.homeCategory || '';
+  let shown = 0;
+  host.querySelectorAll('.account-list').forEach((list) => {
+    let inList = 0;
+    list.querySelectorAll(':scope > li').forEach((li) => {
+      const ok = (!category || li.dataset.category === category) && (!query || li.dataset.search.includes(query));
+      li.hidden = !ok;
+      if (ok) inList += 1;
+    });
+    list.hidden = inList === 0;
+    const head = list.previousElementSibling;
+    if (head && head.classList.contains('section-head')) head.hidden = inList === 0;
+    shown += inList;
+  });
+  const none = byId('home-no-match');
+  if (none) none.hidden = shown > 0;
 }
 
 function renderHome() {
   const host = byId('view-home');
   const today = todayISO();
+  const welcome = app.state.transactions.length ? '' : welcomeCard();
+  if (!app.state.accounts.length) {
+    host.innerHTML = welcome;
+    return;
+  }
   const balances = balancesAt(app.state, today);
   const accounts = activeAccounts(app.state);
   const assets = accounts.filter((a) => a.type !== 'liability');
@@ -435,19 +554,40 @@ function renderHome() {
   const archived = app.state.accounts.filter((a) => a.archived);
   const totals = netWorthAt(app.state, today);
   const entryFor = (a) => balances.get(a.id) || { valuePence: 0, unitsE8: 0, pricePence: 0 };
+  const counts = new Map();
+  for (const a of accounts) {
+    const c = a.type === 'liability' ? 'Debt' : a.category;
+    counts.set(c, (counts.get(c) || 0) + 1);
+  }
+  if (app.homeCategory && !counts.has(app.homeCategory)) app.homeCategory = '';
+  const order = CATEGORIES.filter((c) => counts.has(c));
 
   host.innerHTML = `
+    ${welcome}
     <div class="home-layout">
-      <div id="hero-slot"></div>
-      <div>
+      <label class="search home-search">
+        <span class="visually-hidden">Search accounts</span>
+        ${icon.search}
+        <input class="search-input" id="home-search" type="search" placeholder="Search accounts"
+               autocomplete="off" spellcheck="false" data-input="home-search" value="${esc(app.homeQuery || '')}">
+      </label>
+      <div id="hero-slot" class="hero-card"></div>
+      <div class="home-side">${summaryCards(totals, accounts, entryFor)}</div>
+      <div class="home-list">
         ${planCardSafely(today)}
-        <div class="section-head">
-          <h2 class="section-title">Assets</h2>
-          <span class="section-total">${esc(formatMoney(totals.assetsPence))}</span>
+        <div class="list-tools">
+          <span class="chip-select">
+            <label class="visually-hidden" for="home-filter">Show accounts</label>
+            <select id="home-filter" data-change="home-filter">
+              <option value="">All (${accounts.length})</option>
+              ${order.map((c) => `<option value="${esc(c)}"${c === app.homeCategory ? ' selected' : ''}>${esc(c)} (${counts.get(c)})</option>`).join('')}
+            </select>
+          </span>
+          <span class="list-tools-total">Assets <strong>${esc(formatMoney(totals.assetsPence))}</strong></span>
         </div>
         ${assets.length
     ? `<ul class="account-list">${assets.map((a) => accountCard(a, entryFor(a), today)).join('')}</ul>`
-    : `<div class="empty"><p class="empty-title">No accounts yet</p>
+    : `<div class="empty"><p class="empty-title">No assets yet</p>
          <p class="empty-body">Add an account for each thing you want to track.</p></div>`}
         ${debts.length ? `
           <div class="section-head">
@@ -455,6 +595,7 @@ function renderHome() {
             <span class="section-total is-negative">${esc(formatMoney(-totals.liabilitiesPence))}</span>
           </div>
           <ul class="account-list">${debts.map((a) => accountCard(a, entryFor(a), today)).join('')}</ul>` : ''}
+        <p class="no-match" id="home-no-match" hidden>No account matches that.</p>
         <div class="section-head">
           <button type="button" class="text-button" data-action="add-account">${icon.plus}Add an account</button>
           ${archived.length ? `<button type="button" class="text-button" data-action="toggle-archived-list">
@@ -466,8 +607,11 @@ function renderHome() {
     </div>`;
 
   const slot = byId('hero-slot');
-  slot.innerHTML = heroBlock({ state: app.state, today, width: contentWidth(slot) });
+  const pad = getComputedStyle(slot);
+  const inner = contentWidth(slot) - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+  slot.innerHTML = heroBlock({ state: app.state, today, width: Math.max(240, Math.floor(inner)) });
   attachScrub(slot.querySelector('[data-scrub]'), slot.querySelector('[data-readout]'));
+  applyHomeFilter();
 }
 
 /* ---------------- Insights ---------------- */
@@ -487,6 +631,7 @@ function renderInsights() {
   }
 
   host.innerHTML = `
+    <h2 class="page-title">Insights</h2>
     <div class="visual-list">
       ${enabled.map((visual, index) => {
     const meta = VISUAL_LIBRARY[visual.id];
@@ -540,14 +685,16 @@ function recordRow(tx, account, { showAccount = true } = {}) {
   const lead = showAccount
     ? (account ? badge(isDebt ? 'Debt' : account.category, 'small') : `<span class="badge is-small badge-archived">${icon.archive}</span>`)
     : '';
+  const amount = formatMoney(out ? -tx.amountPence : tx.amountPence, { showSign: true });
   return `
-    <button type="button" class="list-row${showAccount ? '' : ' no-lead'}" data-action="edit-tx" data-arg="${esc(tx.id)}">
+    <button type="button" class="list-row${showAccount ? '' : ' no-lead'}" data-action="edit-tx" data-arg="${esc(tx.id)}"
+            data-search="${esc(`${label} ${sub} ${amount}`.toLowerCase())}">
       ${lead}
       <span class="row-main">
         <span class="row-title">${esc(label)}</span>
         <span class="row-sub">${esc(sub)}</span>
       </span>
-      <span class="row-end"><span class="row-amount ${out ? 'is-out' : 'is-in'}">${esc(formatMoney(out ? -tx.amountPence : tx.amountPence, { showSign: true }))}</span></span>
+      <span class="row-end"><span class="row-amount ${out ? 'is-out' : 'is-in'}">${esc(amount)}</span></span>
     </button>`;
 }
 
@@ -574,10 +721,40 @@ function renderActivity() {
   }
 
   host.innerHTML = `
+    <h2 class="page-title">Activity</h2>
+    <label class="search">
+      <span class="visually-hidden">Search entries</span>
+      ${icon.search}
+      <input class="search-input" id="activity-search" type="search" placeholder="Search entries and notes"
+             autocomplete="off" spellcheck="false" data-input="activity-search" value="${esc(app.activityQuery || '')}">
+    </label>
     ${txs.length > 400 ? '<p class="page-intro">Showing the most recent 400 entries.</p>' : ''}
     ${Array.from(groups.entries()).map(([date, list]) => `
-      <h2 class="date-head">${esc(longDate(date))}</h2>
-      <div class="list-group">${list.map((tx) => recordRow(tx, accounts.get(tx.accountId))).join('')}</div>`).join('')}`;
+      <h3 class="date-head">${esc(longDate(date))}</h3>
+      <div class="list-group">${list.map((tx) => recordRow(tx, accounts.get(tx.accountId))).join('')}</div>`).join('')}
+    <p class="no-match" id="activity-no-match" hidden>No entry matches that.</p>`;
+  applyActivityFilter();
+}
+
+function applyActivityFilter() {
+  const host = byId('view-activity');
+  if (!host) return;
+  const query = (app.activityQuery || '').trim().toLowerCase();
+  let shown = 0;
+  host.querySelectorAll('.list-group').forEach((group) => {
+    let inGroup = 0;
+    group.querySelectorAll('.list-row').forEach((row) => {
+      const ok = !query || (row.dataset.search || '').includes(query);
+      row.hidden = !ok;
+      if (ok) inGroup += 1;
+    });
+    group.hidden = inGroup === 0;
+    const head = group.previousElementSibling;
+    if (head && head.classList.contains('date-head')) head.hidden = inGroup === 0;
+    shown += inGroup;
+  });
+  const none = byId('activity-no-match');
+  if (none) none.hidden = shown > 0;
 }
 
 /* ---------------- Settings ---------------- */
@@ -602,8 +779,22 @@ function renderSettings() {
   const exported = days === null ? 'Never exported'
     : days === 0 ? 'Last exported today' : `Last exported ${days} day${days === 1 ? '' : 's'} ago`;
 
+  const overdue = days === null || days >= 30;
+  const notice = !app.state.transactions.length ? '' : `
+    <section class="notice-card${overdue ? '' : ' is-calm'}" aria-label="Backup">
+      <span class="notice-icon">${overdue ? icon.alert : icon.check}</span>
+      <p class="notice-title">${esc(days === null ? 'You have never exported a backup'
+    : overdue ? `Your last backup was ${days} days ago` : exported)}</p>
+      <p class="notice-body">${overdue
+    ? 'A backup is one file you can keep anywhere. It is the only way back if this browser is cleared.'
+    : 'Export again after a big change, so the file stays current.'}</p>
+      ${overdue ? '<button type="button" class="button is-primary is-small" data-action="export-json">Export now</button>' : ''}
+    </section>`;
+
   host.innerHTML = `
-    <div class="section-head" style="margin-top:6px"><h2 class="section-title">Backup</h2></div>
+    <h2 class="page-title">Settings</h2>
+    ${notice}
+    <div class="section-head"><h2 class="section-title">Backup</h2></div>
     <div class="list-group">
       ${settingsRow({ action: 'export-json', glyph: icon.download, title: 'Export to JSON', sub: `A complete backup. ${exported}.` })}
       ${settingsRow({ action: 'export-csv', glyph: icon.table, title: 'Export to CSV', sub: 'Every entry, for Excel or Numbers' })}
@@ -1080,12 +1271,10 @@ function goalOverview(account, entry, today) {
 function plainOverview(account, entry) {
   const isDebt = account.type === 'liability';
   return `
-    <div class="goal-hero">
-      <div style="display:grid;justify-items:center;margin:8px 0 14px">${badge(isDebt ? 'Debt' : account.category, 'large')}</div>
+    <div class="value-block">
       <p class="stat-label">${isDebt ? 'Owed' : 'Value'}</p>
       <p class="stat-big${isDebt && entry.valuePence > 0 ? ' is-negative' : ''}">${esc(formatMoney(isDebt ? -entry.valuePence : entry.valuePence))}</p>
-      ${account.type === 'quantity' ? `<p class="muted" style="font-size:14.5px;margin-top:4px">${esc(formatUnits(entry.unitsE8, 8))} ${esc(account.unit || 'units')} at ${esc(formatMoney(entry.pricePence))}</p>` : ''}
-      ${account.archived ? '' : `<button type="button" class="button is-small" style="margin-top:16px" data-action="edit-goal" data-arg="${esc(account.id)}">${icon.flag}Set a goal</button>`}
+      ${account.type === 'quantity' ? `<p class="value-sub">${esc(formatUnits(entry.unitsE8, 8))} ${esc(account.unit || 'units')} at ${esc(formatMoney(entry.pricePence))}</p>` : ''}
     </div>`;
 }
 
@@ -1162,7 +1351,8 @@ function renderAccount() {
       ${payoff}
       <div class="section-head"><h2 class="section-title">Manage</h2></div>
       <div class="list-group">
-        ${account.goal ? settingsRow({ action: 'edit-goal', arg: account.id, glyph: icon.flag, title: 'Edit goal' }) : ''}
+        ${account.goal ? settingsRow({ action: 'edit-goal', arg: account.id, glyph: icon.flag, title: 'Edit goal' })
+    : account.archived ? '' : settingsRow({ action: 'edit-goal', arg: account.id, glyph: icon.flag, title: 'Set a goal', sub: 'A target amount, and a date if you like' })}
         ${account.goal ? settingsRow({ action: 'clear-goal', arg: account.id, glyph: icon.close, title: 'Remove goal' }) : ''}
         ${settingsRow({ action: 'edit-account', arg: account.id, glyph: icon.edit, title: 'Edit account', sub: 'Name, category, unit or interest rate' })}
         ${account.archived ? '' : `
@@ -1175,12 +1365,20 @@ function renderAccount() {
       </div>`;
   }
 
+  const kind = account.archived ? 'Archived' : isDebt ? 'Debt' : account.category;
   host.innerHTML = `
     <div class="detail-bar"><div class="detail-bar-inner">
-      <button type="button" class="icon-button" data-action="back" aria-label="Back">${icon.back}</button>
-      <h1 class="detail-title">${esc(account.name)}</h1>
-      <button type="button" class="icon-button" data-action="edit-account" data-arg="${esc(account.id)}" aria-label="Edit ${esc(account.name)}">${icon.edit}</button>
+      <button type="button" class="icon-button is-round" data-action="back" aria-label="Back">${icon.back}</button>
+      <div class="detail-actions">
+        <button type="button" class="pill-button" data-action="edit-account" data-arg="${esc(account.id)}" aria-label="Edit ${esc(account.name)}">${icon.edit}Edit</button>
+        ${account.archived ? '' : `<button type="button" class="icon-button is-round" data-action="edit-goal" data-arg="${esc(account.id)}"
+          aria-label="${account.goal ? 'Edit the goal' : 'Set a goal'}" title="${account.goal ? 'Edit the goal' : 'Set a goal'}">${icon.flag}</button>`}
+      </div>
     </div></div>
+    <div class="detail-head">
+      ${account.archived ? `<span class="badge badge-archived is-large" aria-hidden="true">${icon.archive}</span>` : badge(isDebt ? 'Debt' : account.category, 'large')}
+      <div><h1 class="detail-title">${esc(account.name)}</h1><p class="detail-kind">${esc(kind)}</p></div>
+    </div>
     <div class="tabs" role="tablist">
       <button type="button" role="tab" data-action="account-tab" data-tab="overview" aria-selected="${tab === 'overview'}">${account.goal ? 'Goal' : 'Overview'}</button>
       <button type="button" role="tab" data-action="account-tab" data-tab="records" aria-selected="${tab === 'records'}">Records</button>
@@ -2855,6 +3053,7 @@ document.addEventListener('submit', (event) => {
   try {
     const kind = form.dataset.form;
     if (kind === 'account') handleAccountSubmit(form);
+    else if (kind === 'welcome') handleWelcomeSubmit(form);
     else if (kind === 'transaction') {
       const force = form.dataset.forceNext === '1';
       form.dataset.forceNext = '';
@@ -2873,7 +3072,10 @@ document.addEventListener('submit', (event) => {
 document.addEventListener('change', (event) => {
   const el = event.target.closest && event.target.closest('[data-change]');
   if (!el) return;
-  if (el.dataset.change === 'plan-year') {
+  if (el.dataset.change === 'home-filter') {
+    app.homeCategory = el.value;
+    applyHomeFilter();
+  } else if (el.dataset.change === 'plan-year') {
     app.planYear = Number(el.value);
     render();
   } else if (el.dataset.change === 'line-kind') {
@@ -2884,6 +3086,14 @@ document.addEventListener('change', (event) => {
     const field = el.closest('form').querySelector(`[data-month-for="${el.dataset.target}"]`);
     if (field) field.hidden = el.value !== 'month';
   }
+});
+
+// Search boxes filter in place as you type.
+document.addEventListener('input', (event) => {
+  const el = event.target.closest && event.target.closest('[data-input]');
+  if (!el) return;
+  if (el.dataset.input === 'home-search') { app.homeQuery = el.value; applyHomeFilter(); }
+  else if (el.dataset.input === 'activity-search') { app.activityQuery = el.value; applyActivityFilter(); }
 });
 
 document.addEventListener('keydown', (event) => {
