@@ -120,8 +120,6 @@ files are plain JSON and importing one restores everything exactly.
   one panel with its category tile, and a progress bar for any account with a goal. The
   chip above the list shows one category at a time, and the search box narrows the list as
   you type. The add button sits in the corner on a phone and in the header on a computer.
-  Until the first entry is recorded, a welcome card at the top takes the balance of one
-  account, loads the demo data or restores a backup.
 * **An account.** Tap a card. With a goal you get a ring showing how far you are, what is
   saved and what remains, the target date and how long is left, and what you need to put
   in each day, week and month to arrive on time. Records lists every entry; tap one to

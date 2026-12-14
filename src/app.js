@@ -228,9 +228,15 @@ function boot() {
   const loaded = store.load(today);
 
   if (loaded.status === store.STATUS.FIRST_RUN) {
-    // The Home screen shows the welcome card until the first entry is recorded.
     app.state = emptyStateWithDefaults(today);
     store.save(app.state);
+    addBanner({
+      kind: 'info',
+      key: 'welcome',
+      title: 'Welcome. Everything stays on this device',
+      body: 'Nothing is sent anywhere and there is no account to create. Load the demo data in '
+        + 'Settings to see every chart working, or tap the plus button to add your own money.'
+    });
   } else if (loaded.status === store.STATUS.DISABLED) {
     app.state = emptyStateWithDefaults(today);
     app.saveBlocked = true;
@@ -358,7 +364,6 @@ function render() {
     // sit in view, so the floating button would only cover them.
     const viewing = app.view === 'account' ? accountById(app.accountId) : null;
     fab.hidden = !['home', 'activity', 'account'].includes(app.view)
-      || (app.view === 'home' && !app.state.accounts.length)
       || (viewing && (viewing.archived || app.accountTab === 'overview'));
 
     if (app.view === 'home') renderHome();
@@ -425,69 +430,6 @@ function accountCard(account, entry, today) {
     </li>`;
 }
 
-/** Accounts a first balance can go straight into: money in pounds, or a debt. */
-function welcomeAccounts() {
-  return activeAccounts(app.state).filter((a) => a.type === 'balance' || a.type === 'liability');
-}
-
-/** The first screen, laid out like the Proton sign in card. Shown until
-    the first entry is recorded. */
-function welcomeCard() {
-  const tiles = ['Cash', 'Property savings', 'Investments', 'Crypto', 'Precious metals', 'Debt'];
-  const choices = welcomeAccounts();
-  const form = choices.length ? `
-        <form class="welcome-form" data-form="welcome" novalidate>
-          <div class="field">
-            <label for="welcome-account">First account</label>
-            <select class="select" id="welcome-account" name="account">
-              ${choices.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label for="welcome-balance">Balance today</label>
-            <input class="input" id="welcome-balance" name="balance" type="text" inputmode="decimal"
-                   placeholder="£0.00" autocomplete="off">
-            <p class="field-error" data-error="balance" hidden></p>
-          </div>
-          <p class="welcome-note">For a debt, enter what you owe. Nothing is kept online, so export a backup from Settings now and then.</p>
-          <button type="submit" class="button is-primary is-block">Get started</button>
-        </form>` : `
-        <div class="welcome-form">
-          <button type="button" class="button is-primary is-block" data-action="add-account">Add your first account</button>
-        </div>`;
-  return `
-    <div class="welcome">
-      <section class="welcome-card" aria-labelledby="welcome-title">
-        <h2 class="welcome-title" id="welcome-title">Welcome to Phthalo</h2>
-        <p class="welcome-lead">Record what one account holds today to begin. It stays on this device.</p>
-        ${form}
-        <p class="welcome-alt">Just looking? <button type="button" class="link" data-action="load-demo">Load the demo data</button></p>
-        <div class="welcome-rule" role="presentation"></div>
-        <p class="welcome-alt" style="margin-top:0"><button type="button" class="link" data-action="import-json">Restore from a backup file</button></p>
-      </section>
-      <div class="welcome-tiles" aria-hidden="true">${tiles.map((c) => badge(c, 'small')).join('')}</div>
-      <p class="welcome-tag">Phthalo. Private by default.</p>
-    </div>`;
-}
-
-function handleWelcomeSubmit(form) {
-  clearErrors(form);
-  const data = new FormData(form);
-  const account = welcomeAccounts().find((a) => a.id === String(data.get('account') || ''));
-  if (!account) { setFieldError(form, 'balance', 'Choose an account first.'); return; }
-  const parsed = parseMoneyToPence(String(data.get('balance') || ''));
-  if (!parsed.ok) { setFieldError(form, 'balance', parsed.error); return; }
-  commit((draft) => {
-    draft.transactions.push({
-      id: nextId('tx'), accountId: account.id, date: todayISO(), direction: 'in',
-      amountPence: parsed.pence, unitsE8: 0, unitPricePence: null,
-      note: 'Opening balance', createdAt: new Date().toISOString()
-    });
-  }, { silent: true });
-  dropBanners('welcome');
-  render();
-}
-
 /** Wide screens only: assets by category, and what is owed. */
 function summaryCards(totals, accounts, entryFor) {
   const byCategory = new Map();
@@ -542,11 +484,6 @@ function applyHomeFilter() {
 function renderHome() {
   const host = byId('view-home');
   const today = todayISO();
-  const welcome = app.state.transactions.length ? '' : welcomeCard();
-  if (!app.state.accounts.length) {
-    host.innerHTML = welcome;
-    return;
-  }
   const balances = balancesAt(app.state, today);
   const accounts = activeAccounts(app.state);
   const assets = accounts.filter((a) => a.type !== 'liability');
@@ -563,7 +500,6 @@ function renderHome() {
   const order = CATEGORIES.filter((c) => counts.has(c));
 
   host.innerHTML = `
-    ${welcome}
     <div class="home-layout">
       <label class="search home-search">
         <span class="visually-hidden">Search accounts</span>
@@ -3053,7 +2989,6 @@ document.addEventListener('submit', (event) => {
   try {
     const kind = form.dataset.form;
     if (kind === 'account') handleAccountSubmit(form);
-    else if (kind === 'welcome') handleWelcomeSubmit(form);
     else if (kind === 'transaction') {
       const force = form.dataset.forceNext === '1';
       form.dataset.forceNext = '';

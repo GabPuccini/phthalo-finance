@@ -140,7 +140,7 @@ await step(1, 'First load with empty storage', async () => {
   const reloaded = await page.evaluate(() => performance.getEntriesByType('navigation')[0].type);
   record('the first visit does not reload itself when the service worker takes over',
     navigations === 1 && reloaded === 'navigate', `navigation type: ${reloaded}`);
-  record('the first visit says welcome', /Welcome/.test(await page.locator('#view-home .welcome-title').innerText()));
+  record('the first visit says welcome', /Welcome/.test(await page.locator('#banners').innerText()));
 
   await tab('insights');
   const cards = await page.locator('#view-insights [data-visual-id]').count();

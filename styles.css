@@ -366,13 +366,6 @@ body.is-detail { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 .text-button svg { width: 18px; height: 18px; }
 
-.link {
-  color: var(--accent-text);
-  background: none; border: 0; padding: 0;
-  font: inherit; text-decoration: underline; text-underline-offset: 2px;
-  cursor: pointer;
-}
-
 /* ================= Floating add button ================= */
 
 .fab {
@@ -657,30 +650,6 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 }
 .empty-title { font-weight: 650; font-size: 16.5px; }
 .empty-body { color: var(--muted); font-size: 14.5px; margin: 6px auto 16px; max-width: 34ch; }
-
-/* ================= Welcome ================= */
-/* The first screen, laid out like the Proton sign in card. */
-
-.welcome { padding: 12px 0 8px; }
-.welcome-card {
-  max-width: 520px; margin: 0 auto;
-  background: var(--surface);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-card);
-  padding: clamp(26px, 7vw, 46px) clamp(20px, 6vw, 46px) clamp(24px, 6vw, 38px);
-  box-shadow: var(--lift);
-}
-.welcome-title { font-size: clamp(26px, 7vw, 31px); font-weight: 700; letter-spacing: -0.02em; }
-.welcome-lead { color: var(--muted); font-size: 15.5px; margin-top: 10px; }
-.welcome-form { margin-top: 26px; }
-.welcome-form .field > label { color: var(--ink); font-size: 15px; }
-.welcome-note { color: var(--muted); font-size: 14.5px; margin: 2px 0 20px; }
-.welcome-alt { text-align: center; font-size: 15px; margin-top: 22px; }
-.welcome-rule { height: 1px; background: var(--hairline); margin: 20px 0; }
-.welcome-tiles { display: flex; justify-content: center; gap: 12px; margin-top: 30px; }
-.welcome-tiles .badge { width: 34px; height: 34px; border-radius: 10px; }
-.welcome-tiles .badge svg { width: 17px; height: 17px; }
-.welcome-tag { text-align: center; margin-top: 14px; font-size: 15px; }
 
 /* ================= Insights ================= */
 
