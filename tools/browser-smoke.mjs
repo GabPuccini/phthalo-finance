@@ -91,7 +91,11 @@ page.on('requestfailed', (request) => {
 });
 
 const pause = (ms = 180) => page.waitForTimeout(ms);
-const tab = async (view) => { await page.click(`.tabbar button[data-view="${view}"]`); await pause(250); };
+// On a phone Settings sits in the header rather than the tab bar.
+const tab = async (view) => {
+  await page.locator(`.tabbar button[data-view="${view}"]:visible, .appbar [data-view="${view}"]:visible`).first().click();
+  await pause(250);
+};
 const act = async (selector) => { await page.click(selector); await pause(); };
 const confirm = () => act('#sheet [data-action="run-confirm"]');
 const money = (text) => Number(String(text).replace(/[£,+\s]/g, ''));
@@ -771,8 +775,8 @@ await step('G', 'The long term plan, against real accounts', async () => {
   });
   record('adding £600 to the Lifetime ISA moves the comparison by exactly £600', after - before === 60000, `${before} then ${after}`);
   await tab('home');
-  record('Home carries a plan card that opens the Plan tab', (await page.locator('#view-home .plan-card').count()) === 1);
-  await act('#view-home .plan-card');
+  record('Home carries a plan card that opens the Plan tab', (await page.locator('#view-home .plan-card[data-view="plan"]').count()) === 1);
+  await act('#view-home .plan-card[data-view="plan"]');
   record('and it does', await page.locator('#view-plan').isVisible());
 
   // Change a monthly amount: saved at once, and back to its line.
@@ -865,6 +869,204 @@ await step('G', 'The long term plan, against real accounts', async () => {
   record('the plan can be deleted, and the accounts are untouched',
     (await state()).plan === null && (await state()).transactions.length === 9
       && (await page.locator('#view-plan [data-action="plan-create"]').count()) === 2);
+  await tab('home');
+});
+
+await step('H', 'Spending: expenses, refunds, income and categories', async () => {
+  const spendTotal = () => page.locator('#view-spending .donut-value').innerText();
+  const balance = (id) => page.evaluate(async (accountId) => {
+    const L = await import('./src/logic.js');
+    const s = window.phthalo.app.state;
+    return (L.balancesAt(s, window.phthalo.todayISO()).get(accountId) || { valuePence: 0 }).valuePence;
+  }, id);
+  const addSpend = async ({ amount, category, refund = false, note = '' }) => {
+    await act('#fab');
+    await page.fill('#sp-amount', amount);
+    await page.locator(`#sheet .cat-choice:has(input[value="${category}"])`).click();
+    if (note) await page.fill('#sp-note', note);
+    if (refund) await page.locator('#sheet input[name="refund"]').check();
+    await act('form[data-form="spend"] button[type="submit"]');
+  };
+
+  await tab('spending');
+  record('the Spending tab opens on this month with nothing spent',
+    (await page.locator('#view-spending .page-title').innerText()) === 'Spending' && (await spendTotal()) === '£0.00'
+      && /Nothing spent/.test(await page.locator('#view-spending .spend-empty').innerText()));
+  record('the add button is labelled for an expense here', (await page.locator('#fab').getAttribute('aria-label')) === 'Add an expense');
+
+  const before = await balance('acc_current');
+  await act('#fab');
+  record('the expense sheet pays from the current account by default', (await page.locator('#sp-account').inputValue()) === 'acc_current');
+  await act('form[data-form="spend"] button[type="submit"]');
+  record('an expense with no amount is refused', !(await page.locator('#sheet [data-error="amount"]').isHidden()));
+  await act('#sheet [data-action="close-sheet"]');
+
+  await addSpend({ amount: '12.50', category: 'sc_groceries', note: 'Market' });
+  const first = (await state()).transactions.at(-1);
+  record('an expense is saved as money out of the account with its category',
+    first.direction === 'out' && first.amountPence === 1250 && first.spendCategoryId === 'sc_groceries' && first.accountId === 'acc_current');
+  record('the account balance falls by the same amount', (await balance('acc_current')) === before - 1250);
+  record('the chart shows the total in its centre', (await spendTotal()) === '£12.50');
+  await addSpend({ amount: '7.50', category: 'sc_eating' });
+  await addSpend({ amount: '2.50', category: 'sc_groceries', refund: true });
+  record('a refund comes off its category', (await spendTotal()) === '£17.50');
+  const rows = await page.locator('#view-spending .spend-cat-row .row-title').allInnerTexts();
+  record('categories are listed largest first', rows.join() === 'Groceries,Eating out', rows.join());
+  record('the ring has one segment per category', (await page.locator('#view-spending .donut .mark').count()) === 2);
+
+  // Change an entry from the list.
+  await page.locator('#view-spending .list-row[data-action="edit-tx"]', { hasText: 'Eating out' }).click();
+  await pause();
+  record('an expense opens in its own sheet for editing', (await page.locator('#sheet-title').innerText()) === 'Edit expense');
+  await page.fill('#sp-amount', '10');
+  await act('form[data-form="spend"] button[type="submit"]');
+  record('an edited expense updates the total', (await spendTotal()) === '£20.00');
+
+  // Pick a category from the list to see only its entries.
+  await act('#view-spending .spend-cat-row:has-text("Groceries")');
+  record('picking a category lists only its entries',
+    (await page.locator('#view-spending .spend-side .list-row').count()) === 2
+      && (await page.locator('#view-spending .spend-side .section-title').first().innerText()) === 'Groceries');
+  await act('#view-spending [data-action="spend-filter"][data-arg=""]');
+
+  // A new category made from inside the expense sheet, without losing what was typed.
+  await act('#fab');
+  await page.fill('#sp-amount', '3.20');
+  await act('#sheet [data-action="spend-new-category"]');
+  await page.fill('#cat-name', 'Coffee');
+  await page.locator('#sheet .icon-choice:has(input[value="coffee"])').click();
+  await page.locator('#sheet .swatch-choice:has(input[value="0"])').click();
+  await act('form[data-form="spend-category"] button[type="submit"]');
+  const coffee = (await state()).spendCategories.find((c) => c.name === 'Coffee');
+  record('a new category is saved with its icon and colour', coffee && coffee.icon === 'coffee' && coffee.slot === 0 && coffee.kind === 'expense');
+  record('the expense sheet comes back with the amount kept and the new category chosen',
+    (await page.locator('#sp-amount').inputValue()) === '3.20'
+      && (await page.locator(`#sheet input[name="category"][value="${coffee.id}"]`).isChecked()));
+  await act('form[data-form="spend"] button[type="submit"]');
+  record('and it saves under the new category', (await state()).transactions.at(-1).spendCategoryId === coffee.id);
+
+  // Income.
+  await act('#view-spending [data-action="spend-kind"][data-arg="income"]');
+  const beforeIncome = await balance('acc_current');
+  await act('#fab');
+  record('the income sheet offers income categories only',
+    await page.locator('#sheet .cat-choice:has(input[value="sc_salary"])').isVisible()
+      && await page.locator('#sheet .cat-choice:has(input[value="sc_groceries"])').isHidden());
+  await page.fill('#sp-amount', '1000');
+  await page.locator('#sheet .cat-choice:has(input[value="sc_salary"])').click();
+  await act('form[data-form="spend"] button[type="submit"]');
+  record('income is money into the account and shows as received',
+    (await balance('acc_current')) === beforeIncome + 100000 && (await spendTotal()) === '£1,000.00'
+      && /received/.test(await page.locator('#view-spending .donut-sub').innerText()));
+  await act('#view-spending [data-action="spend-kind"][data-arg="expense"]');
+
+  // Periods.
+  await act('#view-spending [data-action="spend-shift"][data-arg="-1"]');
+  record('last month has nothing spent, and offers the way back', (await spendTotal()) === '£0.00'
+    && (await page.locator('#view-spending [data-action="spend-today"]').count()) === 1);
+  record('the next button is live again', await page.locator('#view-spending [data-action="spend-shift"][data-arg="1"]').isEnabled());
+  await act('#view-spending [data-action="spend-today"]');
+  record('this month cannot be moved past', await page.locator('#view-spending [data-action="spend-shift"][data-arg="1"]').isDisabled());
+  await act('#view-spending [data-action="spend-period"][data-arg="year"]');
+  record('the year shows the same spending', (await spendTotal()) === '£23.20');
+  await act('#view-spending [data-action="spend-period"][data-arg="day"]');
+  record('today shows the same spending', (await spendTotal()) === '£23.20');
+  await act('#view-spending [data-action="spend-period"][data-arg="month"]');
+
+  // Everywhere else the entries appear.
+  await tab('activity');
+  record('Activity names the category on each expense', /Groceries/.test(await page.locator('#view-activity').innerText()));
+  await tab('home');
+  record('Home shows this month\'s spending', /Spent in/.test(await page.locator('#view-home .plan-card[data-view="spending"]:visible').innerText())
+    && /£23\.20/.test(await page.locator('#view-home .plan-card[data-view="spending"]:visible').innerText()));
+  const csv = await page.evaluate(async () => (await import('./src/logic.js')).transactionsToCsv(window.phthalo.app.state));
+  record('the CSV carries the spending category', /,Groceries\r\n/.test(csv) && /Spending category/.test(csv));
+
+  // A plain withdrawal can be filed from the ordinary entry sheet too.
+  await page.locator('#view-home .account-card', { hasText: 'Current account' }).click();
+  await pause(300);
+  await act('#view-account [data-action="new-tx"][data-dir="out"]');
+  record('the ordinary entry sheet offers a spending category on a cash account', await page.locator('#tx-spend').isVisible());
+  await page.fill('#tx-amount', '4');
+  await page.selectOption('#tx-spend', 'sc_transport');
+  await act('form[data-form="transaction"] button[type="submit"]');
+  record('and the entry counts as spending', (await state()).transactions.at(-1).spendCategoryId === 'sc_transport');
+  await act('#view-account [data-action="back"]');
+
+  // Deleting a category moves its entries to Other.
+  await tab('spending');
+  await act('#view-spending [data-action="manage-categories"]');
+  await act(`#sheet [data-action="edit-category"][data-arg="${coffee.id}"]`);
+  await act('#sheet [data-action="delete-category"]');
+  await confirm();
+  const after = await state();
+  record('a deleted category hands its entries to Other', !after.spendCategories.some((c) => c.id === coffee.id)
+    && after.transactions.some((t) => t.spendCategoryId === 'sc_other'));
+  record('Other cannot be deleted', await page.evaluate(() => { const b = document.querySelector('#sheet [data-action="edit-category"][data-arg="sc_other"]'); return Boolean(b); })
+    && (await (async () => { await act('#sheet [data-action="edit-category"][data-arg="sc_other"]'); return (await page.locator('#sheet [data-action="delete-category"]').count()) === 0; })()));
+  await act('#sheet [data-action="manage-categories"]');
+  await act('#sheet [data-action="close-sheet"]');
+
+  // Size, overflow and wording on the screen and its sheets.
+  const sweepSpend = (where) => page.evaluate((w) => {
+    const bad = [];
+    document.querySelectorAll('#view-spending button, #view-spending select, #view-spending input, #view-spending summary, #sheet button, #sheet select, #sheet label.cat-choice, #sheet label.icon-choice, #sheet label.swatch-choice').forEach((el) => {
+      const box = el.getBoundingClientRect();
+      if ((!box.width && !box.height) || el.closest('svg')) return;
+      if (box.height < 39.99 || box.width < 43.99) bad.push(`${w}: ${el.tagName.toLowerCase()}[${el.dataset.action || el.name || el.className}] ${Math.round(box.width)}x${Math.round(box.height)}`);
+    });
+    return bad;
+  }, where);
+  const prose = () => page.evaluate(() => {
+    const seen = [];
+    document.querySelectorAll('#view-spending, #sheet').forEach((root) => root.querySelectorAll('*').forEach((el) => el.childNodes.forEach((n) => {
+      if (n.nodeType === 3 && n.textContent.trim()) seen.push(n.textContent.trim());
+    })));
+    return seen;
+  });
+  let small = await sweepSpend('screen');
+  let text = await prose();
+  await act('#fab');
+  small = small.concat(await sweepSpend('expense sheet'));
+  text = text.concat(await prose());
+  await act('#sheet [data-action="spend-new-category"]');
+  small = small.concat(await sweepSpend('category sheet'));
+  text = text.concat(await prose());
+  await act('#sheet [data-action="category-back"]');
+  await act('#sheet [data-action="close-sheet"]');
+  record('every control on Spending and its sheets is big enough to tap', small.length === 0, small.slice(0, 8).join('\n'));
+  record('no sideways scroll on Spending', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  record('no em or en dashes on Spending', !text.some((t) => /[–—]/.test(t)));
+  const hyphens = text.filter((t) => /[A-Za-z]{2,}-[A-Za-z]{2,}/.test(t));
+  record('no hyphenated words on Spending', hyphens.length === 0, hyphens.join(' | '));
+  await page.screenshot({ path: path.join(SHOTS, 'H-spending.png'), fullPage: true });
+
+  // Delete an expense from its sheet.
+  const count = (await state()).transactions.length;
+  await page.locator('#view-spending .list-row[data-action="edit-tx"]').first().click();
+  await pause();
+  await act('#sheet [data-action="delete-tx"]');
+  await confirm();
+  record('an expense can be deleted from its sheet', (await state()).transactions.length === count - 1);
+
+  // A long history: Activity starts with the most recent and grows on request.
+  await tab('settings');
+  await act('#view-settings [data-action="load-demo"]');
+  await confirm();
+  await tab('activity');
+  const total = (await state()).transactions.length;
+  record('Activity starts with the 80 most recent entries', (await page.locator('#view-activity .list-row').count()) === 80, `${total} in all`);
+  await act('#view-activity [data-action="activity-more"]');
+  record('and shows older ones on request', (await page.locator('#view-activity .list-row').count()) === Math.min(total, 240));
+  await tab('home');
+  await tab('activity');
+  await page.fill('#activity-search', 'opening');
+  await pause(250);
+  const found = await page.locator('#view-activity .list-row:visible').count();
+  record('a search reaches entries that were not drawn yet', found >= 5 && await page.locator('#activity-search').evaluate((el) => document.activeElement === el), `${found} found`);
+  await page.fill('#activity-search', '');
+  await tab('spending');
+  record('the demo fills the Spending tab', (await page.locator('#view-spending .spend-cat-row').count()) >= 4);
   await tab('home');
 });
 

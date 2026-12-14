@@ -64,6 +64,13 @@
               stroke-linecap="round" stroke-linejoin="round"/>
       </svg></span>Phthalo</h1>
     <div class="appbar-actions">
+      <button type="button" class="icon-button settings-button" data-action="go" data-view="settings"
+              aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
+        </svg>
+      </button>
       <button type="button" class="icon-button" data-action="refresh-prices"
               aria-label="Refresh unit prices from the internet" title="Refresh prices">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
@@ -87,6 +94,7 @@
 
 <main class="shell" id="main">
   <section id="view-home" class="view" aria-label="Home"></section>
+  <section id="view-spending" class="view" aria-label="Spending" hidden></section>
   <section id="view-insights" class="view" aria-label="Insights" hidden></section>
   <section id="view-plan" class="view" aria-label="Plan" hidden></section>
   <section id="view-activity" class="view" aria-label="Activity" hidden></section>
@@ -106,6 +114,13 @@
       <path d="M4 19V9.5L12 4l8 5.5V19a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z" stroke-linejoin="round"/>
     </svg>
     <span>Home</span>
+  </button>
+  <button type="button" data-action="go" data-view="spending">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+      <path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z" stroke-linejoin="round"/>
+      <path d="M9 8h6M9 11.5h6M9 15h3.5" stroke-linecap="round"/>
+    </svg>
+    <span>Spending</span>
   </button>
   <button type="button" data-action="go" data-view="insights">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">

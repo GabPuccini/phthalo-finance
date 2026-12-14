@@ -59,6 +59,7 @@ phthalo-finance/
   src/
     logic.js            every calculation and every colour, pure, no DOM
     plan.js             the long term plan, worked out month by month, pure
+    spending.js         spending periods, category totals and monthly sums, pure
     app.js              the screens, calls logic.js and plan.js for every number
     charts.js           the charts, hand written inline SVG
     icons.js            the category badges and interface icons
@@ -125,17 +126,44 @@ files are plain JSON and importing one restores everything exactly.
   in each day, week and month to arrive on time. Records lists every entry; tap one to
   change or delete it. Below the goal sit the account's own history, its unit price if it
   has one, when a debt clears, and the controls to reorder, archive or delete it.
+* **Spending.** Day to day expenses and income from your current account, in the
+  manner of a spending diary. Switch between Expenses and Income, choose Day, Week,
+  Month or Year, and step back through earlier periods with the arrows. A ring shows the
+  split by category with the total in the middle, and the list beneath gives each
+  category's amount and share; tap one to show only its entries. The entries sit below,
+  grouped by date, then a column chart of the last six months with a table view. The
+  add button opens a short form: amount, a category picked from a grid of tiles, the
+  account it was paid from, the date and an optional note. Tick Refund to record money
+  coming back in a spending category.
 * **Insights.** The analysis charts, which you can switch on and off and reorder.
 * **Plan.** A long term plan, worked out month by month and checked against your real
   accounts. See the next section.
 * **Activity.** Every entry across every account, newest first, with a search box that
-  matches account names, notes and amounts.
-* **Settings.** A card at the top says when a backup was last exported, then the backup,
-  theme, price and sample data controls.
+  matches account names, notes, categories and amounts. The 80 most recent show at once,
+  with a button for older ones; a search always looks through everything.
+* **Settings.** A card at the top says when a backup was last exported, then the
+  spending categories, backup, theme, price and sample data controls. On a phone it is
+  reached from the gear in the header, which leaves room for five tabs along the bottom.
 
-On a wide screen the tabs become a rail down the left side and Home sets the asset and
-debt totals beside the net worth chart.
-* **Settings.** Backups, the theme, prices, and the demo data.
+On a wide screen the tabs become a rail down the left side, Home sets the asset and
+debt totals beside the net worth chart with this month's spending under them, and the
+Spending screen puts the ring and categories on the left with the entries on the right.
+
+### Spending categories
+
+An expense is an ordinary withdrawal from a cash account that carries a spending
+category, so it moves your balance and net worth exactly like any other entry and can be
+edited from Activity or the account's own records. Income works the same way as a
+deposit. Any entry can be given a category afterwards from its edit form.
+
+There are nine expense categories and four income ones to start with. Add, rename,
+recolour or delete them under Settings, Spending categories, or with New at the end of
+the grid while adding an entry. Each has an icon and one of eight colours chosen for
+colour blind readers, plus a grey kept for Other. Deleting a category moves its entries
+to Other rather than losing them, and Other itself cannot be deleted. The categories
+are saved with everything else, so they travel in every backup, and the CSV export has a
+Spending category column. Home shows what you have spent so far this month and where
+most of it went.
 
 ## The plan
 

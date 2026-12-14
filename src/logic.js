@@ -1126,11 +1126,13 @@ export const CSV_HEADERS = [
   'Amount (GBP)',
   'Units',
   'Unit price (GBP)',
-  'Note'
+  'Note',
+  'Spending category'
 ];
 
 export function transactionsToCsv(state) {
   const accounts = new Map((state.accounts || []).map((a) => [a.id, a]));
+  const spendNames = new Map((state.spendCategories || []).map((c) => [c.id, c.name]));
   const lines = [CSV_HEADERS.map(csvCell).join(',')];
   for (const tx of sortedTransactions(state)) {
     const account = accounts.get(tx.accountId);
@@ -1147,7 +1149,8 @@ export function transactionsToCsv(state) {
       Number.isFinite(tx.unitPricePence) && tx.unitPricePence
         ? (tx.unitPricePence / 100).toFixed(2)
         : '',
-      csvText(tx.note || '')
+      csvText(tx.note || ''),
+      csvText(tx.spendCategoryId ? (spendNames.get(tx.spendCategoryId) || 'Other') : '')
     ].map(csvCell).join(','));
   }
   return `${lines.join('\r\n')}\r\n`;
@@ -1222,6 +1225,7 @@ export function validateImport(candidate) {
   });
 
   for (const problem of planProblems(candidate.plan)) fail(problem);
+  for (const problem of spendCategoryProblems(candidate.spendCategories)) fail(problem);
 
   if (errors.length > 8) {
     const shown = errors.slice(0, 8);
@@ -1365,6 +1369,97 @@ export function planProblems(plan) {
 /* Schema and migration                                                */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Spending categories                                                 */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The shape of the categories that expenses and income are filed under.
+ * The sums over them live in spending.js.
+ */
+
+export const SPEND_KINDS = ['expense', 'income'];
+export const SPEND_SLOTS = 8;
+export const NEUTRAL_SLOT = -1;
+
+/** The colour names, in the palette's fixed order, for pickers and screen readers. */
+export const SLOT_NAMES = ['Blue', 'Orange', 'Teal', 'Yellow', 'Pink', 'Green', 'Violet', 'Red'];
+
+export const OTHER_EXPENSE_ID = 'sc_other';
+export const OTHER_INCOME_ID = 'sc_other_income';
+
+/** Glyph keys a category can wear; the drawings live in icons.js. */
+export const SPEND_ICONS = [
+  'basket', 'food', 'coffee', 'bus', 'car', 'plane', 'bolt', 'home', 'phone', 'repeat',
+  'bag', 'shirt', 'heart', 'dumbbell', 'ticket', 'film', 'book', 'paw', 'gift',
+  'briefcase', 'coins', 'trend', 'dots'
+];
+
+export const DEFAULT_SPEND_CATEGORIES = [
+  { id: 'sc_groceries', name: 'Groceries', kind: 'expense', icon: 'basket', slot: 3 },
+  { id: 'sc_eating', name: 'Eating out', kind: 'expense', icon: 'food', slot: 1 },
+  { id: 'sc_transport', name: 'Transport', kind: 'expense', icon: 'bus', slot: 2 },
+  { id: 'sc_bills', name: 'Bills', kind: 'expense', icon: 'bolt', slot: 0 },
+  { id: 'sc_shopping', name: 'Shopping', kind: 'expense', icon: 'bag', slot: 4 },
+  { id: 'sc_health', name: 'Health', kind: 'expense', icon: 'heart', slot: 5 },
+  { id: 'sc_fun', name: 'Fun', kind: 'expense', icon: 'ticket', slot: 6 },
+  { id: 'sc_home', name: 'Home', kind: 'expense', icon: 'home', slot: 7 },
+  { id: OTHER_EXPENSE_ID, name: 'Other', kind: 'expense', icon: 'dots', slot: NEUTRAL_SLOT },
+  { id: 'sc_salary', name: 'Salary', kind: 'income', icon: 'briefcase', slot: 0 },
+  { id: 'sc_side', name: 'Side income', kind: 'income', icon: 'trend', slot: 1 },
+  { id: 'sc_gifts', name: 'Gifts', kind: 'income', icon: 'gift', slot: 2 },
+  { id: OTHER_INCOME_ID, name: 'Other income', kind: 'income', icon: 'dots', slot: NEUTRAL_SLOT }
+];
+
+/** The two Other categories catch everything, so they can be renamed but never deleted. */
+export function isFixedCategory(id) {
+  return id === OTHER_EXPENSE_ID || id === OTHER_INCOME_ID;
+}
+
+export function defaultSpendCategories() {
+  return DEFAULT_SPEND_CATEGORIES.map((c) => ({ ...c }));
+}
+
+/** Clean a saved list, keeping order, dropping junk, and making sure both Other categories exist. */
+export function normaliseSpendCategories(list) {
+  if (!Array.isArray(list)) return defaultSpendCategories();
+  const seen = new Set();
+  const out = [];
+  for (const c of list) {
+    if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !c.id || seen.has(c.id)) continue;
+    const name = typeof c.name === 'string' ? c.name.trim().slice(0, 40) : '';
+    if (!name) continue;
+    seen.add(c.id);
+    out.push({
+      id: c.id,
+      name,
+      kind: c.kind === 'income' ? 'income' : 'expense',
+      icon: SPEND_ICONS.includes(c.icon) ? c.icon : 'dots',
+      slot: Number.isInteger(c.slot) && c.slot >= NEUTRAL_SLOT && c.slot < SPEND_SLOTS ? c.slot : NEUTRAL_SLOT
+    });
+  }
+  for (const fixed of DEFAULT_SPEND_CATEGORIES.filter((c) => isFixedCategory(c.id))) {
+    const existing = out.find((c) => c.id === fixed.id);
+    if (existing) existing.kind = fixed.kind;
+    else out.push({ ...fixed });
+  }
+  return out;
+}
+
+/** Problems with a backup's categories, for validateImport. */
+export function spendCategoryProblems(list) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list)) return ['"spendCategories" should be a list.'];
+  const problems = [];
+  list.forEach((c, i) => {
+    if (!c || typeof c !== 'object') { problems.push(`Spending category ${i + 1} is not an object.`); return; }
+    if (typeof c.id !== 'string' || !c.id) problems.push(`Spending category ${i + 1} has no id.`);
+    if (typeof c.name !== 'string' || !c.name.trim()) problems.push(`Spending category ${i + 1} has no name.`);
+  });
+  return problems;
+}
+
+
 /**
  * The visuals on the Insights tab. Net worth over time is not among them:
  * it is the hero at the top of Home and is always shown, so it is not
@@ -1405,7 +1500,8 @@ export function emptyState(todayISO) {
     accounts: [],
     transactions: [],
     visuals: DEFAULT_VISUALS.map((v, i) => ({ ...v, order: i })),
-    plan: null
+    plan: null,
+    spendCategories: defaultSpendCategories()
   };
 }
 
@@ -1437,6 +1533,7 @@ export function normaliseState(state, todayISO) {
   out.accounts = out.accounts.map((account, i) => canonicalAccount(account, i));
   out.transactions = out.transactions.map((tx) => canonicalTransaction(tx));
   out.plan = normalisePlan(state.plan, new Set(out.accounts.map((a) => a.id)));
+  out.spendCategories = normaliseSpendCategories(state.spendCategories);
 
   return out;
 }
@@ -1456,7 +1553,7 @@ const ACCOUNT_FIELD_ORDER = [
 
 const TRANSACTION_FIELD_ORDER = [
   'id', 'accountId', 'date', 'direction', 'amountPence', 'unitsE8', 'unitPricePence',
-  'note', 'createdAt'
+  'note', 'spendCategoryId', 'createdAt'
 ];
 
 function withExtras(built, source, known) {
@@ -1503,9 +1600,12 @@ export function canonicalTransaction(tx) {
     amountPence: Math.round(Math.abs(tx.amountPence || 0)),
     unitsE8: Math.round(Math.abs(tx.unitsE8 || 0)),
     unitPricePence: Number.isFinite(tx.unitPricePence) ? tx.unitPricePence : null,
-    note: tx.note || '',
-    createdAt: tx.createdAt || `${tx.date}T00:00:00.000Z`
+    note: tx.note || ''
   };
+  // Only an expense or income entry carries a category, so a plain entry
+  // exports exactly as it always has.
+  if (typeof tx.spendCategoryId === 'string' && tx.spendCategoryId) built.spendCategoryId = tx.spendCategoryId;
+  built.createdAt = tx.createdAt || `${tx.date}T00:00:00.000Z`;
   return withExtras(built, tx, TRANSACTION_FIELD_ORDER);
 }
 

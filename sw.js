@@ -22,7 +22,7 @@
  * subfolder on GitHub Pages, not from the domain root.
  */
 
-const CACHE_VERSION = '716cf86bd931';
+const CACHE_VERSION = '099297e1c217';
 const CACHE_NAME = `phthalo-finance-${CACHE_VERSION}`;
 
 const PRECACHE = [
@@ -37,6 +37,7 @@ const PRECACHE = [
   './src/icons.js',
   './src/storage.js',
   './src/plan.js',
+  './src/spending.js',
   './src/prices.js',
   './src/seed.js',
   './tests/cases.js',

@@ -31,6 +31,11 @@
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
+  /* Spending categories: eight hues in a fixed order, checked as neighbours
+     for colour blindness against this surface, and a neutral grey for Other. */
+  --spend-0: #338CED; --spend-1: #E76624; --spend-2: #00A888; --spend-3: #D28E05;
+  --spend-4: #E24D8B; --spend-5: #0AAC23; --spend-6: #9887EF; --spend-7: #EB6263;
+  --spend-n: #8A8797;
   --canvas: #100F17;
   --surface: #1C1B24;
   --raised: #24222C;
@@ -99,6 +104,9 @@
 /* ---------- Light ---------- */
 :root[data-theme="light"] {
   color-scheme: light;
+  --spend-0: #257DE0; --spend-1: #F47230; --spend-2: #00B894; --spend-3: #F2A600;
+  --spend-4: #EE7FAC; --spend-5: #008A17; --spend-6: #6A4CE2; --spend-7: #EC4647;
+  --spend-n: #8E8B99;
   --canvas: #F3F2F8;
   --surface: #FFFFFF;
   --raised: #EEEDF4;
@@ -650,6 +658,127 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 }
 .empty-title { font-weight: 650; font-size: 16.5px; }
 .empty-body { color: var(--muted); font-size: 14.5px; margin: 6px auto 16px; max-width: 34ch; }
+
+/* ================= Spending ================= */
+
+/* A round tile tinted with the category colour, the glyph in the colour itself. */
+.spend-tile {
+  --c: var(--spend-n);
+  width: 44px; height: 44px; border-radius: 50%;
+  display: inline-grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  color: var(--c);
+}
+.spend-tile svg { width: 22px; height: 22px; }
+.spend-tile.is-small { width: 36px; height: 36px; }
+.spend-tile.is-small svg { width: 18px; height: 18px; }
+.spend-tile.is-large { width: 64px; height: 64px; }
+.spend-tile.is-large svg { width: 30px; height: 30px; }
+.spend-tile.is-new { background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--edge); }
+/* On white the paler hues need a deeper glyph to stay visible. */
+:root[data-theme="light"] .spend-tile:not(.is-new) {
+  color: color-mix(in srgb, var(--c) 72%, #000000);
+  background: color-mix(in srgb, var(--c) 16%, #FFFFFF);
+}
+
+.spend-layout { display: grid; gap: 0; }
+.spend-hero { padding: 16px 16px 18px; }
+.period-bar {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 2px; padding: 3px;
+  background: var(--field); border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.period-bar button {
+  min-height: 40px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 14px; font-weight: 650; cursor: pointer;
+}
+.period-bar button[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
+.period-nav {
+  display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
+  align-items: center; gap: 8px; margin: 14px 0 6px;
+}
+.period-label { text-align: center; font-weight: 650; font-size: 15.5px; overflow-wrap: anywhere; }
+.spend-back { text-align: center; margin-top: 6px; }
+
+.donut { position: relative; margin: 10px auto 4px; }
+.donut .chart { width: 100%; height: 100%; }
+.donut-mark { stroke: var(--surface); stroke-width: 2px; }
+.donut-centre {
+  position: absolute; inset: 0;
+  display: grid; place-content: center; text-align: center; gap: 2px;
+  pointer-events: none;
+}
+.donut-value { font-size: clamp(22px, 7vw, 28px); font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.donut-sub { font-size: 13.5px; color: var(--muted); }
+.spend-empty { text-align: center; padding: 6px 8px 2px; }
+.spend-empty .empty-body { margin-bottom: 12px; }
+
+.spend-cat-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.spend-cat-row .row-end { min-width: 6.4em; }
+.inset-date {
+  padding: 12px 16px 0; font-size: 13px; font-weight: 600; color: var(--muted);
+  border-top: 1px solid var(--hairline);
+}
+.inset-date:first-child { border-top: 0; }
+.spend-entries .list-row { min-height: 58px; padding-top: 6px; padding-bottom: 8px; }
+.list-more { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 18px; }
+/* On a phone a milestone's chip sits under its words, so the words get the full width. */
+@media (max-width: 559px) {
+  .list-group.is-wrapping .list-row.is-static { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .list-group.is-wrapping .list-row.is-static .row-end { text-align: left; }
+}
+.inset-date + .list-row::before { display: none; }
+.field-row.is-account-date { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.home-side .spend-home { display: none; }
+.home-side .spend-home.plan-card { margin: 0; }
+.spend-cat-row[aria-pressed="true"] { background: var(--selected); box-shadow: inset 3px 0 0 var(--accent); }
+.share-track { display: block; height: 4px; margin-top: 7px; border-radius: 4px; background: var(--ring-track); overflow: hidden; }
+.share-track span { display: block; height: 100%; border-radius: 4px; }
+.section-note { font-size: 13.5px; color: var(--muted); }
+.spend-trend { margin-top: 18px; }
+.spend-foot { display: flex; justify-content: center; margin-top: 18px; }
+
+/* Choosing a category: a grid of tiles with their names, as on a phone keypad. */
+.cat-field, .cat-field legend { border: 0; padding: 0; margin-inline: 0; }
+.cat-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px; margin-top: 4px;
+}
+.cat-choice {
+  position: relative;
+  display: grid; justify-items: center; align-content: start; gap: 6px;
+  min-height: 84px; padding: 8px 4px;
+  border: 0; border-radius: 14px; background: transparent;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.cat-choice[hidden] { display: none; }
+.cat-choice:hover { background: var(--selected); }
+.cat-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.cat-name { font-size: 12.5px; line-height: 1.2; text-align: center; color: var(--muted); overflow-wrap: anywhere; }
+.cat-choice:has(input:checked) { background: var(--selected); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+.cat-choice:has(input:checked) .cat-name { color: var(--ink); font-weight: 650; }
+.cat-choice:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+
+.cat-preview { display: flex; justify-content: center; margin: 2px 0 14px; }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; margin-top: 4px; }
+.icon-choice { position: relative; display: grid; place-items: center; min-height: 52px; border-radius: 12px; cursor: pointer; }
+.icon-choice input, .swatch-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.icon-choice:has(input:checked) { background: var(--selected); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+.icon-choice:has(input:focus-visible), .swatch-choice:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.swatch-grid { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.swatch-choice { display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: 50%; cursor: pointer; }
+.swatch-choice span { width: 28px; height: 28px; border-radius: 50%; }
+.swatch-choice:has(input:checked) { box-shadow: inset 0 0 0 2px var(--ink); }
+fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
+
+.plan-card-figure { font-weight: 750; font-size: 16px; font-variant-numeric: tabular-nums; }
+.share-bar.is-tight { margin: 6px 0 2px; height: 6px; }
+
+/* On a phone Settings moves into the header, so the tab bar keeps five. */
+.tabbar button[data-view="settings"] { display: none; }
+.settings-button[aria-current="page"] { color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
 
 /* ================= Insights ================= */
 
@@ -1227,6 +1356,10 @@ textarea.input { min-height: 96px; resize: vertical; line-height: 1.45; }
     color: var(--ink);
   }
   .tabbar button svg { width: 20px; height: 20px; padding: 0; background: transparent; }
+  .tabbar button[data-view="settings"] { display: flex; }
+  .home-side .spend-home { display: grid; }
+  .home-list .spend-home { display: none; }
+  .settings-button { display: none !important; }
   .tabbar button:hover { background: var(--selected); }
   .tabbar button[aria-current="page"] { background: var(--selected); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
   .tabbar button[aria-current="page"] svg { background: transparent; color: var(--accent-text); }
@@ -1247,6 +1380,10 @@ textarea.input { min-height: 96px; resize: vertical; line-height: 1.45; }
 
   .visual-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .plan-layout { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .spend-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; align-items: start; }
+  #view-spending > .tabs { max-width: 440px; }
+  .spend-side > .section-head:first-child { margin-top: 0; }
+  .spend-side > .spend-trend:first-child { margin-top: 0; }
   .sheet { border-radius: 26px; margin-bottom: 24px; border-bottom: 1px solid var(--edge); max-width: 560px; }
   .sheet-backdrop { align-items: center; padding: 20px; }
   /* The add button joins the header, at its right hand end, as in the Pass window. */

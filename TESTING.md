@@ -1,7 +1,7 @@
 # Testing
 
 What was actually run for the October 2026 redesign, the long term plan that followed
-it, and the December 2026 review and Proton style restyle, what it said, and what is not
+it, the December 2026 review and Proton style restyle, and the spending tracker, what it said, and what is not
 covered. Everything below was executed rather than
 described.
 
@@ -13,21 +13,21 @@ Environment: Node v22.22.0 on Linux, Chromium driven by Playwright 1.63, viewpor
 ```
 $ node --test
 
-# tests 115
+# tests 129
 # suites 0
-# pass 115
+# pass 129
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 5388.778782
+# duration_ms 5221.276927
 ```
 
 Nothing needs installing to run this. Most of the five seconds is one test that genuinely
 waits out the five second price lookup timeout.
 
-112 of the 115 live in `tests/cases.js` and also run in the browser: opening `tests.html`
-reports **All 112 tests passed** with a clean console. The other three need the file
+126 of the 129 live in `tests/cases.js` and also run in the browser: opening `tests.html`
+reports **All 126 tests passed** with a clean console. The other three need the file
 system, so they run under Node only:
 
 * `styles.css` carries exactly the colours in `src/logic.js`, which are the measured ones.
@@ -54,6 +54,7 @@ system, so they run under Node only:
 | Palette | every text colour on every background in both themes, text box outlines, button labels, chart marks, category badges, the fixed allocation order |
 | The plan engine | months and tax years; the mortgage formula (£153,000 at 5% over 30 years is £821.34); a loan clearing on the same payment count as the payoff projection, at £188 in February 2032 and at £247 nearly two years sooner; the Lifetime ISA bonus, its £4,000 limit and the April reset; a full pot passing money on; a cleared debt passing its payment on; the purchase with the Lifetime ISA to the price, a top up from the pot, and costs the pots cannot cover coming out of savings, with net worth falling by exactly the costs; the house plan's own figures |
 | The plan against real money | ahead, behind and on plan on a hand worked day; a forecast from balances exactly on plan reproducing the plan before and after the purchase and the loan; a loan account with nothing recorded not read as paid off; a debt recorded at zero passing its payment on; the Lifetime ISA allowance already used this tax year; the chart's three lines joining up |
+| Spending | the default categories and their fixed colours; cleaning duplicates, blanks and a missing Other; an older backup gaining the defaults; a category saved in the canonical field order and refused on import when it points nowhere; period totals with refunds netted off and a category never below zero; a deleted category falling back to Other; day, week (Monday first, across a new year) and month ranges; six monthly totals; which accounts can be spent from; the CSV column; the demo's itemised spending |
 | The plan's shape | cleaning is idempotent and leaves no reference to a missing line or account; a version 1 save gains an empty plan and keeps one a newer tab wrote; export and import byte for byte with a plan; a broken plan refused on import; deleting an account unlinks it |
 
 ## Browser testing
@@ -61,7 +62,7 @@ system, so they run under Node only:
 ```
 $ node tools/browser-smoke.mjs
 
-136 of 136 checks passed
+175 of 175 checks passed
 ```
 
 The site is served from the **parent** directory, so every page loads from
@@ -131,6 +132,36 @@ demo data, the new release put over the top, the "new version" prompt taken, and
 the Plan tab present, the data upgraded to version 2 with a note, all 127 entries
 identical, the house plan set up, the Plan tab drawing with the network off, and only
 the new release left in the cache.
+
+### Spending
+
+Step H of the browser run starts from the default accounts and checks:
+
+* the Spending tab opens on this month with nothing spent, and the add button there is
+  labelled for an expense and pays from the current account by default;
+* an expense with no amount is refused; £12.50 is saved as money out of the current
+  account with its category, and the balance falls by exactly 1,250 pence;
+* the ring shows the total in its centre with one segment per category, and the list
+  runs largest first;
+* a refund comes off its category, leaving £17.50; editing an expense in its own sheet
+  updates the total to £20.00;
+* tapping a category lists only its entries;
+* a new category made from the grid, "Coffee", is saved with its icon and colour, and the
+  half filled expense comes back with £3.20 kept and Coffee chosen, then saves under it;
+* the income sheet offers income categories only, and £1,000 of income is money into the
+  account shown as received;
+* last month has nothing spent, the next arrow works again and stops at this month, and
+  the year and today views show the same spending;
+* Activity names the category on each expense, Home shows this month's spending, and the
+  CSV carries the category column;
+* an ordinary entry on a cash account can be given a category and then counts as spending;
+* a deleted category hands its entries to Other, and Other cannot be deleted;
+* an expense can be deleted from its sheet;
+* every control on Spending and its sheets is at least 44 by 44, with no sideways scroll
+  and no dashes or hyphenated words;
+* with the demo data the Spending tab fills, and Activity shows the 80 most recent
+  entries, more on request, and a search reaches entries not yet drawn;
+* the console stays clean throughout.
 
 ## Upgrading the copy already on your phone
 
@@ -207,6 +238,26 @@ Found by testing and by looking at screenshots, and fixed:
    cannot cover the £7,100 of buying costs, because a Lifetime ISA can only go toward the
    price. The engine reports both rather than hiding them.
 
+## Found while reviewing the spending screens
+
+Each screen was photographed at 375px and 1280px in both themes and looked at critically.
+
+1. **Category bars started at different points,** because the amounts beside them were
+   different widths. The amount column now has a fixed minimum width.
+2. **Each day sat in its own box** with the account name repeated on every entry. Days are
+   now headings inside one panel, and the account is only named when more than one is
+   involved.
+3. **The account picker in the form was cut off** next to the date. The two now share the
+   row unevenly in the account's favour.
+4. **The right hand column on Home was empty on a computer.** This month's spending now
+   sits there; on a phone it sits in the list.
+5. **Milestone titles on the Plan were squeezed** by their chips on a phone. The chip now
+   drops beneath the text.
+6. **Activity was over 28,000 pixels tall** with the demo data. It now shows 80 entries at
+   a time.
+7. **Six tabs did not fit along the bottom of a phone.** Settings moved to a gear in the
+   header there and stays in the rail on a computer.
+
 ## Measurements behind the colours
 
 The palette is no longer limited to a single hue, which removes the shortfall recorded
@@ -227,6 +278,10 @@ for the first version, where nine accounts could not sit 15 lightness points apa
   9.2 under simulated deuteranopia (8 is the target) and 19.3 with full colour vision (15
   is the floor), in both themes. No set of five hues passes when any two may touch, so the
   category colours appear only where their order is fixed.
+* **Spending categories.** Eight hues from the same validated palette plus a grey for
+  Other, each category keeping its colour whatever its rank. Against the dark card every
+  one passes; against white four sit below 3 to 1, relieved by the labelled category list
+  beside the ring and the table view under the monthly chart.
 * **Light mode relief.** Three category colours sit below 3 to 1 against white. The
   allocation chart carries every value in its legend and in its table view, which is the
   required relief.
@@ -251,7 +306,7 @@ for the first version, where nine accounts could not sit 15 lightness points apa
 ## Running the tests yourself
 
 ```sh
-node --test                      # 115 checks, nothing to install
+node --test                      # 129 checks, nothing to install
 python3 -m http.server 8000      # then open http://localhost:8000/tests.html
 ```
 

@@ -112,6 +112,7 @@ function dayIn(monthISO, day) {
  */
 export function demoState(todayISO) {
   const random = mulberry32(20260826);
+  const spendRandom = mulberry32(20261214);
   const accounts = defaultAccounts();
   const transactions = [];
   let sequence = 0;
@@ -190,10 +191,26 @@ export function demoState(todayISO) {
 
     // Pay in, then the standing orders that go out of it.
     const pay = 268000 + Math.round(random() * 24000);
-    add('acc_current', dayIn(month, 25), 'in', pay, { note: 'Salary' });
+    add('acc_current', dayIn(month, 25), 'in', pay, { note: 'Salary', spendCategoryId: 'sc_salary' });
 
+    // Day to day spending, filed under categories. It draws on its own
+    // random stream so the rest of the demo is the same as it always was.
     const living = 176000 + Math.round(random() * 30000);
-    add('acc_current', dayIn(month, 27), 'out', living, { note: 'Living costs' });
+    const spend = (day, pence, spendCategoryId, note) => {
+      add('acc_current', dayIn(month, day), 'out', pence, { note, spendCategoryId });
+      return pence;
+    };
+    let spent = 0;
+    spent += spend(1, 95000, 'sc_home', 'Rent');
+    spent += spend(2, 4500, 'sc_bills', 'Phone');
+    spent += spend(6, 12800 + Math.round(spendRandom() * 3000), 'sc_bills', 'Energy');
+    for (const day of [3, 10, 17, 24]) spent += spend(day, 5200 + Math.round(spendRandom() * 3400), 'sc_groceries', 'Supermarket');
+    for (const day of [7, 21]) spent += spend(day, 2400 + Math.round(spendRandom() * 3200), 'sc_eating', day === 7 ? 'Dinner out' : 'Lunch');
+    spent += spend(9, 6000 + Math.round(spendRandom() * 2500), 'sc_transport', 'Train pass');
+    spent += spend(14, 1500 + Math.round(spendRandom() * 4000), 'sc_fun', 'Cinema');
+    if (spendRandom() > 0.45) spent += spend(16, 2000 + Math.round(spendRandom() * 9000), 'sc_shopping', 'Clothes');
+    if (spendRandom() > 0.7) spent += spend(19, 900 + Math.round(spendRandom() * 2500), 'sc_health', 'Pharmacy');
+    if (living > spent) spend(28, living - spent, 'sc_other', 'Everything else');
 
     // Lifetime ISA, capped at the 4,000 a year allowance.
     add('acc_lisa', dayIn(month, 3), 'in', 33300, { note: 'Monthly transfer' });

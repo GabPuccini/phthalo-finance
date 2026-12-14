@@ -13,6 +13,7 @@
 
 import * as L from '../src/logic.js';
 import * as P from '../src/plan.js';
+import * as S from '../src/spending.js';
 
 /** Set by whichever runner is in charge before the cases run. */
 let assert;
@@ -856,8 +857,8 @@ test('CSV export escapes commas and quotes in notes', () => {
   );
   const csv = L.transactionsToCsv(state);
   const lines = csv.trim().split('\r\n');
-  assert.equal(lines[0], 'Date,Account,Category,Type,Direction,Amount (GBP),Units,Unit price (GBP),Note');
-  assert.equal(lines[1], '2026-01-01,"Savings, main",Cash,balance,In,12.50,,,"Said ""hello"", then left"');
+  assert.equal(lines[0], 'Date,Account,Category,Type,Direction,Amount (GBP),Units,Unit price (GBP),Note,Spending category');
+  assert.equal(lines[1], '2026-01-01,"Savings, main",Cash,balance,In,12.50,,,"Said ""hello"", then left",');
 });
 
 test('CSV marks withdrawals with a minus sign', () => {
@@ -878,10 +879,10 @@ test('CSV keeps typed text from running as a spreadsheet formula', () => {
     ]
   );
   const lines = L.transactionsToCsv(state).trim().split('\r\n');
-  assert.equal(lines[1], `2026-01-03,"'=HYPERLINK(""x"")",Cash,balance,Out,-40.00,,,'-refund`,
+  assert.equal(lines[1], `2026-01-03,"'=HYPERLINK(""x"")",Cash,balance,Out,-40.00,,,'-refund,`,
     'text cells gain an apostrophe while the signed amount stays a number');
-  assert.match(lines[2], /,'@home$/);
-  assert.match(lines[3], /,plain note$/);
+  assert.match(lines[2], /,'@home,$/);
+  assert.match(lines[3], /,plain note,$/);
 });
 
 test('CSV of an empty ledger is still a valid file with headers', () => {
@@ -1780,4 +1781,136 @@ test('deleting an account drops it from the plan rather than leaving a dangling 
   state.plan = cashPlan();
   state.accounts = [];
   assert.deepEqual(L.normaliseState(state, TODAY).plan.lines[0].accountIds, []);
+});
+
+/* ------------------------------------------------------------------ */
+/* Spending                                                            */
+/* ------------------------------------------------------------------ */
+
+function spendState(entries) {
+  return makeState([account('acc_cur', 'Current account', 'balance', 'Cash'), account('acc_sav', 'Savings', 'balance', 'Cash')], entries);
+}
+
+test('a new state comes with the default categories, both Others included', () => {
+  const state = makeState([], []);
+  const ids = state.spendCategories.map((c) => c.id);
+  assert.ok(ids.includes(S.OTHER_EXPENSE_ID) && ids.includes(S.OTHER_INCOME_ID));
+  assert.equal(state.spendCategories.filter((c) => c.kind === 'expense' && c.slot >= 0).length, 8);
+  // Every palette slot is used exactly once among the default expense categories.
+  assert.deepEqual(state.spendCategories.filter((c) => c.kind === 'expense' && c.slot >= 0).map((c) => c.slot).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
+});
+
+test('saved categories are cleaned, and a missing Other is put back', () => {
+  const cleaned = L.normaliseSpendCategories([
+    { id: 'a', name: '  Coffee  ', kind: 'expense', icon: 'coffee', slot: 3 },
+    { id: 'a', name: 'Duplicate', kind: 'expense' },
+    { id: 'b', name: '', kind: 'expense' },
+    { id: 'c', name: 'Odd', kind: 'something', icon: 'nope', slot: 42 },
+    null
+  ]);
+  assert.deepEqual(cleaned.map((c) => c.id), ['a', 'c', S.OTHER_EXPENSE_ID, S.OTHER_INCOME_ID]);
+  assert.equal(cleaned[0].name, 'Coffee');
+  assert.deepEqual([cleaned[1].kind, cleaned[1].icon, cleaned[1].slot], ['expense', 'dots', -1]);
+});
+
+test('an older backup without categories loads with the defaults', () => {
+  const state = L.normaliseState({ accounts: [], transactions: [], schemaVersion: 2 }, TODAY);
+  assert.equal(state.spendCategories.length, S.DEFAULT_SPEND_CATEGORIES.length);
+});
+
+test('a plain entry exports exactly as before, and a categorised one keeps its category', () => {
+  const plain = L.canonicalTransaction(tx('acc_cur', '2026-08-01', 'out', 5));
+  assert.ok(!('spendCategoryId' in plain));
+  const filed = L.canonicalTransaction(tx('acc_cur', '2026-08-01', 'out', 5, { spendCategoryId: 'sc_groceries' }));
+  assert.deepEqual(Object.keys(filed).slice(-2), ['spendCategoryId', 'createdAt']);
+});
+
+test('the import check rejects broken categories', () => {
+  const ok = L.validateImport({ accounts: [], transactions: [], spendCategories: [{ id: 'x', name: 'X' }] });
+  assert.equal(ok.ok, true);
+  const bad = L.validateImport({ accounts: [], transactions: [], spendCategories: 'nope' });
+  assert.equal(bad.ok, false);
+  const nameless = L.validateImport({ accounts: [], transactions: [], spendCategories: [{ id: 'x' }] });
+  assert.equal(nameless.ok, false);
+});
+
+test('spending totals count money out, take refunds off, and ignore uncategorised entries', () => {
+  const state = spendState([
+    tx('acc_cur', '2026-08-03', 'out', 40, { spendCategoryId: 'sc_groceries' }),
+    tx('acc_cur', '2026-08-10', 'out', 60, { spendCategoryId: 'sc_groceries' }),
+    tx('acc_cur', '2026-08-12', 'in', 10, { spendCategoryId: 'sc_groceries' }),
+    tx('acc_cur', '2026-08-15', 'out', 30, { spendCategoryId: 'sc_fun' }),
+    tx('acc_cur', '2026-08-16', 'out', 500),
+    tx('acc_cur', '2026-07-31', 'out', 99, { spendCategoryId: 'sc_fun' }),
+    tx('acc_cur', '2026-08-25', 'in', 2000, { spendCategoryId: 'sc_salary' })
+  ]);
+  const r = S.periodRange('month', '2026-08-20');
+  const sum = S.spendingSummary(state, { kind: 'expense', start: r.start, end: r.end });
+  assert.equal(sum.totalPence, 12000);
+  assert.deepEqual(sum.rows.map((x) => [x.category.id, x.pence, x.count]), [['sc_groceries', 9000, 3], ['sc_fun', 3000, 1]]);
+  assert.equal(sum.rows[0].share, 0.75);
+  const income = S.spendingSummary(state, { kind: 'income', start: r.start, end: r.end });
+  assert.equal(income.totalPence, 200000);
+});
+
+test('a category whose refunds outweigh its spending shows as zero, not negative', () => {
+  const state = spendState([
+    tx('acc_cur', '2026-08-03', 'out', 20, { spendCategoryId: 'sc_shopping' }),
+    tx('acc_cur', '2026-08-04', 'in', 50, { spendCategoryId: 'sc_shopping' })
+  ]);
+  const sum = S.spendingSummary(state, { kind: 'expense', start: '2026-08-01', end: '2026-08-31' });
+  assert.equal(sum.totalPence, 0);
+  assert.equal(sum.rows[0].pence, 0);
+});
+
+test('an entry whose category was deleted counts under Other', () => {
+  const state = spendState([tx('acc_cur', '2026-08-03', 'out', 20, { spendCategoryId: 'sc_gone' })]);
+  const sum = S.spendingSummary(state, { kind: 'expense', start: '2026-08-01', end: '2026-08-31' });
+  assert.equal(sum.rows[0].category.id, S.OTHER_EXPENSE_ID);
+});
+
+test('periods: weeks start on Monday, and moving a month keeps a real date', () => {
+  assert.deepEqual(S.periodRange('week', '2026-08-26'), { start: '2026-08-24', end: '2026-08-30', label: '24 to 30 August 2026' });
+  assert.deepEqual(S.periodRange('week', '2026-08-30'), S.periodRange('week', '2026-08-24'));
+  assert.equal(S.periodRange('week', '2026-12-30').label, '28 December 2026 to 3 January 2027');
+  assert.equal(S.periodRange('day', '2026-08-26').label, 'Wednesday 26 August 2026');
+  assert.deepEqual(S.periodRange('month', '2028-02-10'), { start: '2028-02-01', end: '2028-02-29', label: 'February 2028' });
+  assert.equal(S.shiftPeriod('month', '2026-03-31', -1), '2026-02-28');
+  assert.equal(S.shiftPeriod('month', '2026-12-15', 1), '2027-01-15');
+  assert.equal(S.shiftPeriod('year', '2028-02-29', 1), '2029-02-28');
+  assert.equal(S.shiftPeriod('week', '2026-08-26', -1), '2026-08-19');
+});
+
+test('month by month totals run oldest first and end on the chosen month', () => {
+  const state = spendState([
+    tx('acc_cur', '2026-06-03', 'out', 10, { spendCategoryId: 'sc_fun' }),
+    tx('acc_cur', '2026-08-03', 'out', 30, { spendCategoryId: 'sc_fun' })
+  ]);
+  const months = S.monthlySpending(state, { kind: 'expense', anchor: '2026-08-26', months: 3 });
+  assert.deepEqual(months, [{ month: '2026-06', pence: 1000 }, { month: '2026-07', pence: 0 }, { month: '2026-08', pence: 3000 }]);
+});
+
+test('spending comes from balance accounts, the current account first', () => {
+  const list = S.spendAccounts([
+    account('acc_sav', 'Savings', 'balance', 'Cash', { order: 0 }),
+    account('acc_btc', 'Bitcoin', 'quantity', 'Crypto'),
+    account('acc_debt', 'Loan', 'liability', 'Debt'),
+    account('acc_cur', 'Current account', 'balance', 'Cash', { order: 5 }),
+    account('acc_old', 'Old', 'balance', 'Cash', { archived: true })
+  ]);
+  assert.deepEqual(list.map((a) => a.id), ['acc_cur', 'acc_sav']);
+});
+
+test('the CSV names each entry\'s spending category', () => {
+  const state = spendState([tx('acc_cur', '2026-08-03', 'out', 12.5, { spendCategoryId: 'sc_groceries' })]);
+  assert.match(L.transactionsToCsv(state), /,-12\.50,,,,Groceries\r\n$/);
+});
+
+test('the demo data includes categorised spending and income', async () => {
+  const seed = await import('../src/seed.js');
+  const state = seed.demoState(TODAY);
+  const r = S.periodRange('month', '2026-07-15');
+  const sum = S.spendingSummary(state, { kind: 'expense', start: r.start, end: r.end });
+  assert.ok(sum.rows.length >= 6, `only ${sum.rows.length} categories`);
+  assert.ok(S.spendingSummary(state, { kind: 'income', start: r.start, end: r.end }).totalPence > 0);
 });

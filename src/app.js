@@ -44,6 +44,8 @@ import {
 
 import {
   badge,
+  columnChart,
+  donutChart,
   esc,
   heroBlock,
   lineChart,
@@ -53,10 +55,14 @@ import {
   planTable,
   renderVisual,
   shortDate,
-  statusChip
+  spendColour,
+  spendTile,
+  statusChip,
+  tableView
 } from './charts.js';
-import { categoryGlyph, icon } from './icons.js';
+import { categoryGlyph, icon, spendGlyph } from './icons.js';
 import * as P from './plan.js';
+import * as S from './spending.js';
 import { demoState, emptyStateWithDefaults } from './seed.js';
 import * as store from './storage.js';
 import { fetchPrices, describeResult } from './prices.js';
@@ -102,7 +108,7 @@ window.addEventListener('unhandledrejection', (event) => {
 /* Application state                                                   */
 /* ------------------------------------------------------------------ */
 
-const TAB_VIEWS = ['home', 'insights', 'plan', 'activity', 'settings'];
+const TAB_VIEWS = ['home', 'spending', 'insights', 'plan', 'activity', 'settings'];
 
 const app = {
   state: null,
@@ -117,7 +123,10 @@ const app = {
   lastWidth: 0,
   pendingConfirm: null,
   sheetOpen: false,
-  planYear: null
+  planYear: null,
+  // The Spending screen: expenses or income, the period and where it sits, and a category picked from the list.
+  spend: { kind: 'expense', period: 'month', anchor: null, filter: '' },
+  categoryReturn: null
 };
 
 const todayISO = () => dateToISO(new Date());
@@ -354,7 +363,7 @@ function render() {
       if (el) el.hidden = view !== app.view;
     }
     document.body.classList.toggle('is-detail', app.view === 'account');
-    document.querySelectorAll('.tabbar button[data-view]').forEach((button) => {
+    document.querySelectorAll('.tabbar button[data-view], .settings-button').forEach((button) => {
       if (button.dataset.view === app.view) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     });
@@ -363,10 +372,13 @@ function render() {
     // On an account's overview the Add money and Withdraw buttons already
     // sit in view, so the floating button would only cover them.
     const viewing = app.view === 'account' ? accountById(app.accountId) : null;
-    fab.hidden = !['home', 'activity', 'account'].includes(app.view)
+    fab.hidden = !['home', 'spending', 'activity', 'account'].includes(app.view)
       || (viewing && (viewing.archived || app.accountTab === 'overview'));
 
+    fab.setAttribute('aria-label', app.view === 'spending' ? (app.spend.kind === 'income' ? 'Add income' : 'Add an expense') : 'Add an entry');
+
     if (app.view === 'home') renderHome();
+    else if (app.view === 'spending') renderSpending();
     else if (app.view === 'insights') renderInsights();
     else if (app.view === 'plan') renderPlan();
     else if (app.view === 'activity') renderActivity();
@@ -508,9 +520,10 @@ function renderHome() {
                autocomplete="off" spellcheck="false" data-input="home-search" value="${esc(app.homeQuery || '')}">
       </label>
       <div id="hero-slot" class="hero-card"></div>
-      <div class="home-side">${summaryCards(totals, accounts, entryFor)}</div>
+      <div class="home-side">${summaryCards(totals, accounts, entryFor)}${homeSpendCard(today, 'is-side')}</div>
       <div class="home-list">
         ${planCardSafely(today)}
+        ${homeSpendCard(today, 'is-inline')}
         <div class="list-tools">
           <span class="chip-select">
             <label class="visually-hidden" for="home-filter">Show accounts</label>
@@ -614,8 +627,10 @@ function recordRow(tx, account, { showAccount = true } = {}) {
   // For a debt, money in means borrowing more, which is shown as money out.
   const label = !account ? 'Deleted account' : showAccount ? account.name : longDate(tx.date);
   const subParts = [];
+  const spendCat = tx.spendCategoryId ? (spendCategoryById(tx.spendCategoryId) || spendCategoryById(S.OTHER_EXPENSE_ID)) : null;
+  if (spendCat) subParts.push(spendCat.name);
   if (showAccount && tx.note) subParts.push(tx.note);
-  if (!showAccount) subParts.push(tx.note || (out ? (isDebt ? 'Payment' : 'Money out') : (isDebt ? 'Added to debt' : 'Money in')));
+  if (!showAccount && (tx.note || !spendCat)) subParts.push(tx.note || (out ? (isDebt ? 'Payment' : 'Money out') : (isDebt ? 'Added to debt' : 'Money in')));
   if (tx.unitsE8) subParts.push(`${formatUnits(tx.unitsE8, 6)} ${account && account.unit ? account.unit : 'units'}`);
   const sub = subParts.join(' · ') || (out ? 'Money out' : 'Money in');
   const lead = showAccount
@@ -649,13 +664,6 @@ function renderActivity() {
     return;
   }
 
-  const shown = txs.slice(0, 400);
-  const groups = new Map();
-  for (const tx of shown) {
-    if (!groups.has(tx.date)) groups.set(tx.date, []);
-    groups.get(tx.date).push(tx);
-  }
-
   host.innerHTML = `
     <h2 class="page-title">Activity</h2>
     <label class="search">
@@ -664,11 +672,37 @@ function renderActivity() {
       <input class="search-input" id="activity-search" type="search" placeholder="Search entries and notes"
              autocomplete="off" spellcheck="false" data-input="activity-search" value="${esc(app.activityQuery || '')}">
     </label>
-    ${txs.length > 400 ? '<p class="page-intro">Showing the most recent 400 entries.</p>' : ''}
+    <div id="activity-list"></div>
+    <p class="no-match" id="activity-no-match" hidden>No entry matches that.</p>`;
+  renderActivityList(txs, accounts);
+}
+
+/*
+ * A year of entries is hundreds of rows, so the list starts with the most
+ * recent and grows on request. A search looks through everything.
+ */
+const ACTIVITY_PAGE = 80;
+
+function renderActivityList(txs = sortedTransactions(app.state).slice().reverse(),
+  accounts = new Map(app.state.accounts.map((a) => [a.id, a]))) {
+  const holder = byId('activity-list');
+  if (!holder) return;
+  const searching = Boolean((app.activityQuery || '').trim());
+  const limit = searching ? txs.length : Math.max(ACTIVITY_PAGE, app.activityLimit || ACTIVITY_PAGE);
+  const shown = txs.slice(0, limit);
+  const groups = new Map();
+  for (const tx of shown) {
+    if (!groups.has(tx.date)) groups.set(tx.date, []);
+    groups.get(tx.date).push(tx);
+  }
+  const more = txs.length - shown.length;
+  holder.innerHTML = `
     ${Array.from(groups.entries()).map(([date, list]) => `
       <h3 class="date-head">${esc(longDate(date))}</h3>
       <div class="list-group">${list.map((tx) => recordRow(tx, accounts.get(tx.accountId))).join('')}</div>`).join('')}
-    <p class="no-match" id="activity-no-match" hidden>No entry matches that.</p>`;
+    ${more > 0 ? `<p class="list-more"><button type="button" class="button is-small" data-action="activity-more">
+      Show older entries</button><span class="section-note">${esc(`${shown.length} of ${txs.length} shown`)}</span></p>` : ''}`;
+  holder.dataset.all = String(more === 0);
   applyActivityFilter();
 }
 
@@ -691,6 +725,504 @@ function applyActivityFilter() {
   });
   const none = byId('activity-no-match');
   if (none) none.hidden = shown > 0;
+}
+
+/* ---------------- Spending ---------------- */
+
+/*
+ * Expenses and income on everyday accounts. Each one is an ordinary entry
+ * on the account with a spending category attached, so the balance, net
+ * worth and every chart see it with no extra bookkeeping.
+ */
+
+const PERIOD_WORDS = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
+const PERIOD_NOUN = { day: 'day', week: 'week', month: 'month', year: 'year' };
+
+function spendCategories(kind = null) {
+  const all = app.state.spendCategories || [];
+  return kind ? all.filter((c) => c.kind === kind) : all;
+}
+
+function spendCategoryById(id) {
+  return spendCategories().find((c) => c.id === id) || null;
+}
+
+/** Money as it reads on a spending row: out is a minus, a refund or income a plus. */
+function spendAmountText(tx) {
+  return formatMoney(tx.direction === 'out' ? -tx.amountPence : tx.amountPence, { showSign: true });
+}
+
+function spendRow(tx, category, account, { showAccount = true } = {}) {
+  const out = tx.direction === 'out';
+  const sub = [tx.note, showAccount || !account ? (account ? account.name : 'Deleted account') : ''].filter(Boolean).join(' · ')
+    || (account ? account.name : 'Deleted account');
+  const amount = spendAmountText(tx);
+  return `
+    <button type="button" class="list-row" data-action="edit-tx" data-arg="${esc(tx.id)}">
+      ${spendTile(category, 'small')}
+      <span class="row-main">
+        <span class="row-title">${esc(category.name)}${!out && category.kind === 'expense' ? ' refund' : ''}</span>
+        <span class="row-sub">${esc(sub)}</span>
+      </span>
+      <span class="row-end"><span class="row-amount ${out ? 'is-out' : 'is-in'}">${esc(amount)}</span></span>
+    </button>`;
+}
+
+function renderSpending() {
+  const host = byId('view-spending');
+  const today = todayISO();
+  const ui = app.spend;
+  if (!ui.anchor || ui.anchor > today) ui.anchor = today;
+  const kind = ui.kind;
+  const isExpense = kind === 'expense';
+  const range = S.periodRange(ui.period, ui.anchor);
+  const summary = S.spendingSummary(app.state, { kind, start: range.start, end: range.end });
+  if (ui.filter && !summary.rows.some((r) => r.category.id === ui.filter)) ui.filter = '';
+  const entries = S.spendEntries(app.state, kind, range.start, range.end)
+    .filter((r) => !ui.filter || r.category.id === ui.filter);
+  const accountsById = new Map(app.state.accounts.map((a) => [a.id, a]));
+  const usable = S.spendAccounts(activeAccounts(app.state));
+  const isCurrent = range.start <= today && today <= range.end;
+  const order = spendCategories().map((c) => c.id);
+  const word = isExpense ? 'spent' : 'received';
+  const addLabel = isExpense ? 'Add an expense' : 'Add income';
+
+  const tabs = `
+    <div class="tabs" role="tablist" aria-label="Expenses or income">
+      <button type="button" role="tab" data-action="spend-kind" data-arg="expense" aria-selected="${isExpense}">Expenses</button>
+      <button type="button" role="tab" data-action="spend-kind" data-arg="income" aria-selected="${!isExpense}">Income</button>
+    </div>`;
+
+  const periodBar = `
+    <div class="period-bar" role="group" aria-label="Period">
+      ${S.PERIODS.map((p) => `<button type="button" data-action="spend-period" data-arg="${p}" aria-pressed="${p === ui.period}">${PERIOD_WORDS[p]}</button>`).join('')}
+    </div>
+    <div class="period-nav">
+      <button type="button" class="icon-button is-round" data-action="spend-shift" data-arg="-1" aria-label="Previous ${PERIOD_NOUN[ui.period]}">${icon.back}</button>
+      <p class="period-label" aria-live="polite">${esc(range.label)}</p>
+      <button type="button" class="icon-button is-round" data-action="spend-shift" data-arg="1" aria-label="Next ${PERIOD_NOUN[ui.period]}"${range.end >= today ? ' disabled' : ''}>${icon.chevron}</button>
+    </div>`;
+
+  const total = formatMoney(summary.totalPence);
+  const donut = donutChart({
+    rows: summary.rows,
+    order,
+    size: Math.min(232, Math.max(180, contentWidth(host) - 120)),
+    label: summary.totalPence
+      ? `${isExpense ? 'Spending' : 'Income'} by category, ${range.label}: ${summary.rows.map((r) => `${r.category.name} ${formatMoney(r.pence)}`).join(', ')}`
+      : `Nothing ${word} in ${range.label}`,
+    value: total,
+    sub: word
+  });
+
+  let lead;
+  if (!usable.length) {
+    lead = `<div class="spend-empty"><p class="empty-title">No everyday account yet</p>
+      <p class="empty-body">Expenses come out of an account you record a balance for, such as a current account.</p>
+      <button type="button" class="button is-primary" data-action="add-account">${icon.plus}Add an account</button></div>`;
+  } else if (!summary.totalPence && !summary.rows.length) {
+    lead = `${donut}<div class="spend-empty"><p class="empty-body">Nothing ${word} ${ui.period === 'day' ? 'on this day' : `in this ${PERIOD_NOUN[ui.period]}`}.</p>
+      <button type="button" class="button is-primary is-small" data-action="new-spend">${icon.plus}${addLabel}</button></div>`;
+  } else {
+    lead = donut;
+  }
+
+  const categoryList = summary.rows.length ? `
+    <div class="section-head"><h3 class="section-title">By category</h3>
+      ${ui.filter ? '<button type="button" class="button is-quiet is-small" data-action="spend-filter" data-arg="">Show all</button>' : ''}</div>
+    <div class="list-group">
+      ${summary.rows.map((r) => {
+    const pct = Math.round(r.share * 100);
+    const pressed = ui.filter === r.category.id;
+    return `
+      <button type="button" class="list-row spend-cat-row" data-action="spend-filter" data-arg="${esc(pressed ? '' : r.category.id)}" aria-pressed="${pressed}">
+        ${spendTile(r.category)}
+        <span class="row-main">
+          <span class="row-title">${esc(r.category.name)}</span>
+          <span class="row-sub">${r.count} ${r.count === 1 ? 'entry' : 'entries'} · ${pct < 1 && r.pence ? 'under 1' : pct}%</span>
+          <span class="share-track" aria-hidden="true"><span style="width:${Math.max(r.pence ? 2 : 0, r.share * 100).toFixed(1)}%;background:${spendColour(r.category.slot)}"></span></span>
+        </span>
+        <span class="row-end"><span class="row-amount">${esc(formatMoney(r.pence))}</span></span>
+      </button>`;
+  }).join('')}
+    </div>` : '';
+
+  const months = S.monthlySpending(app.state, { kind, anchor: ui.anchor, months: 6 });
+  const trendBody = months.some((m) => m.pence)
+    ? `${columnChart({
+      rows: months,
+      width: Math.max(240, Math.min(contentWidth(host), 560) - 36),
+      label: `${isExpense ? 'Spending' : 'Income'} in each of the six months to ${monthLabel(months[months.length - 1].month)}`,
+      series: [{ key: 'pence', name: isExpense ? 'Spent' : 'Received', colour: 'var(--accent)' }]
+    })}
+      ${tableView(`${isExpense ? 'Spending' : 'Income'} by month`, ['Month', isExpense ? 'Spent' : 'Received'], months.map((m) => [monthLabel(m.month), formatMoney(m.pence)]))}`
+    : '';
+  const trend = trendBody ? `
+    <article class="card spend-trend">
+      <h3 class="card-title">Month by month</h3>
+      <p class="card-subtitle">${esc(isExpense ? 'Total spent each month' : 'Total received each month')}</p>
+      <div style="margin-top:12px">${trendBody}</div>
+    </article>` : '';
+
+  const groups = new Map();
+  for (const row of entries) {
+    if (!groups.has(row.tx.date)) groups.set(row.tx.date, []);
+    groups.get(row.tx.date).push(row);
+  }
+  const filterName = ui.filter ? (spendCategoryById(ui.filter) || { name: 'Other' }).name : '';
+  // The account is only worth naming when the money came from more than one.
+  const showAccount = new Set(entries.map((r) => r.tx.accountId)).size > 1;
+  const list = entries.length ? `
+    <div class="section-head"><h3 class="section-title">${esc(ui.filter ? filterName : 'Entries')}</h3>
+      <span class="section-note">${esc(`${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${showAccount ? '' : `, from ${(accountsById.get(entries[0].tx.accountId) || { name: 'a deleted account' }).name}`}`)}</span></div>
+    <div class="list-group spend-entries">
+      ${Array.from(groups.entries()).map(([date, rows]) => `
+      <h4 class="inset-date">${esc(longDate(date))}</h4>
+      ${rows.map((r) => spendRow(r.tx, r.category, accountsById.get(r.tx.accountId), { showAccount })).join('')}`).join('')}
+    </div>` : '';
+
+  host.innerHTML = `
+    <h2 class="page-title">Spending</h2>
+    ${tabs}
+    <div class="spend-layout">
+      <div class="spend-main">
+        <section class="card spend-hero" aria-label="${esc(`${isExpense ? 'Spending' : 'Income'}, ${range.label}`)}">
+          ${periodBar}
+          ${lead}
+          ${!isCurrent ? `<p class="spend-back"><button type="button" class="button is-quiet is-small" data-action="spend-today">Back to this ${PERIOD_NOUN[ui.period]}</button></p>` : ''}
+        </section>
+        ${categoryList}
+      </div>
+      <div class="spend-side">
+        ${list}
+        ${trend}
+        <div class="spend-foot">
+          <button type="button" class="button is-small" data-action="manage-categories">${icon.sliders}Categories</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* The sheet for adding or changing an expense or income. */
+
+function spendForm({ kind = null, txId = null, draft = null } = {}) {
+  const existing = txId ? app.state.transactions.find((t) => t.id === txId) : null;
+  const today = todayISO();
+  const accounts = S.spendAccounts(activeAccounts(app.state));
+  const existingCat = existing ? spendCategoryById(existing.spendCategoryId) || spendCategoryById(S.OTHER_EXPENSE_ID) : null;
+  const k = (draft && draft.kind) || (existingCat ? existingCat.kind : (kind || app.spend.kind));
+  if (!accounts.length && !existing) {
+    openSheet('Add an expense', `
+      <p class="sheet-body">Expenses come out of an account you record a balance for, such as a current account. Add one first.</p>
+      <div class="form-actions"><button type="button" class="button" data-action="close-sheet">Cancel</button>
+        <button type="button" class="button is-primary" data-action="add-account">Add an account</button></div>`);
+    return;
+  }
+  // An entry on an account that has since been archived stays editable.
+  if (existing && !accounts.some((a) => a.id === existing.accountId)) {
+    const own = accountById(existing.accountId);
+    if (own) accounts.push(own);
+  }
+  const value = (field, fallback) => (draft && draft[field] !== undefined ? draft[field] : fallback);
+  const remembered = app.state.settings.spendAccountId;
+  const accountId = value('accountId', existing ? existing.accountId
+    : (accounts.some((a) => a.id === remembered) ? remembered : accounts[0].id));
+  const firstOfKind = spendCategories(k)[0];
+  const categoryId = value('categoryId', existing ? existingCat.id : (firstOfKind ? firstOfKind.id : ''));
+  const refund = value('refund', existing ? (k === 'expense' && existing.direction === 'in') : false);
+  const amount = value('amount', existing ? (existing.amountPence / 100).toFixed(2) : '');
+  const date = value('date', existing ? existing.date : today);
+  const note = value('note', existing ? existing.note : '');
+  const title = existing ? (k === 'expense' ? 'Edit expense' : 'Edit income') : (k === 'expense' ? 'Add an expense' : 'Add income');
+
+  openSheet(title, `
+    <form data-form="spend" data-arg="${esc(existing ? existing.id : '')}" novalidate>
+      <div class="field">
+        <div class="segmented" role="group" aria-label="Expense or income">
+          <button type="button" data-set-spend-kind="expense" aria-pressed="${k === 'expense'}">Expense</button>
+          <button type="button" data-set-spend-kind="income" aria-pressed="${k === 'income'}">Income</button>
+        </div>
+        <input type="hidden" name="kind" value="${esc(k)}">
+      </div>
+      <div class="field">
+        <label for="sp-amount">Amount</label>
+        <input class="input input-money" id="sp-amount" name="amount" type="text" inputmode="decimal"
+               value="${esc(amount)}" placeholder="£0.00" autocomplete="off">
+        <p class="field-error" data-error="amount" hidden></p>
+      </div>
+      <fieldset class="field cat-field">
+        <legend class="field-label">Category</legend>
+        <div class="cat-grid">
+          ${spendCategories().map((c) => `
+          <label class="cat-choice" data-kind="${esc(c.kind)}"${c.kind === k ? '' : ' hidden'}>
+            <input type="radio" name="category" value="${esc(c.id)}"${c.id === categoryId ? ' checked' : ''}>
+            ${spendTile(c)}<span class="cat-name">${esc(c.name)}</span>
+          </label>`).join('')}
+          <button type="button" class="cat-choice cat-new" data-action="spend-new-category">
+            <span class="spend-tile is-new" aria-hidden="true">${icon.plus}</span><span class="cat-name">New</span>
+          </button>
+        </div>
+        <p class="field-error" data-error="category" hidden></p>
+      </fieldset>
+      <div class="field-row is-account-date">
+        <div class="field">
+          <label for="sp-account" data-account-label data-expense="Paid from" data-income="Paid into">${k === 'expense' ? 'Paid from' : 'Paid into'}</label>
+          <select class="select" id="sp-account" name="account">
+            ${accounts.map((a) => `<option value="${esc(a.id)}"${a.id === accountId ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="sp-date">Date</label>
+          <input class="input" id="sp-date" name="date" type="date" value="${esc(date)}" max="${esc(today)}">
+          <p class="field-error" data-error="date" hidden></p>
+        </div>
+      </div>
+      <div class="field">
+        <label for="sp-note">Note</label>
+        <input class="input" id="sp-note" name="note" type="text" value="${esc(note)}" maxlength="120" autocomplete="off" placeholder="Optional, such as the shop">
+      </div>
+      <label class="check-row" data-refund-row${k === 'expense' ? '' : ' hidden'}>
+        <input type="checkbox" class="check" name="refund"${refund ? ' checked' : ''}>
+        <span><span class="check-title">This is a refund</span><span class="check-sub">Money back into the account, taken off this category</span></span>
+      </label>
+      <p class="field-error" data-error="form" hidden style="margin-top:12px"></p>
+      <div class="form-actions">
+        <button type="button" class="button" data-action="close-sheet">Cancel</button>
+        <button type="submit" class="button is-primary">${existing ? 'Save changes' : 'Save'}</button>
+      </div>
+      ${existing ? `<button type="button" class="button is-danger is-block" style="margin-top:10px"
+          data-action="delete-tx" data-arg="${esc(existing.id)}">${icon.trash}Delete this entry</button>` : ''}
+    </form>`);
+
+  const sheet = byId('sheet');
+  const form = sheet.querySelector('form');
+  sheet.querySelectorAll('[data-set-spend-kind]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const next = button.dataset.setSpendKind;
+      sheet.querySelectorAll('[data-set-spend-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+      form.querySelector('input[name="kind"]').value = next;
+      form.querySelectorAll('.cat-choice[data-kind]').forEach((choice) => { choice.hidden = choice.dataset.kind !== next; });
+      const checked = form.querySelector('input[name="category"]:checked');
+      if (!checked || checked.closest('.cat-choice').hidden) {
+        const first = form.querySelector(`.cat-choice[data-kind="${next}"] input`);
+        if (first) first.checked = true;
+      }
+      const label = form.querySelector('[data-account-label]');
+      label.textContent = label.dataset[next];
+      form.querySelector('[data-refund-row]').hidden = next !== 'expense';
+      form.dataset.forceNext = '';
+      setFieldError(form, 'form', '');
+    });
+  });
+}
+
+/** What the person has typed so far, so a detour to make a category loses nothing. */
+function spendDraft(form) {
+  const data = new FormData(form);
+  return {
+    txId: form.dataset.arg || null,
+    kind: String(data.get('kind') || 'expense'),
+    amount: String(data.get('amount') || ''),
+    categoryId: String(data.get('category') || ''),
+    accountId: String(data.get('account') || ''),
+    date: String(data.get('date') || ''),
+    note: String(data.get('note') || ''),
+    refund: data.get('refund') === 'on'
+  };
+}
+
+function handleSpendSubmit(form, { force = false } = {}) {
+  clearErrors(form);
+  const data = new FormData(form);
+  const txId = form.dataset.arg || null;
+  const kind = data.get('kind') === 'income' ? 'income' : 'expense';
+  const parsed = parseMoneyToPence(String(data.get('amount') || ''));
+  if (!parsed.ok) { setFieldError(form, 'amount', parsed.error); return; }
+  const category = spendCategoryById(String(data.get('category') || ''));
+  if (!category || category.kind !== kind) { setFieldError(form, 'category', 'Choose a category.'); return; }
+  const account = accountById(String(data.get('account') || ''));
+  if (!account || account.type !== 'balance') { setFieldError(form, 'form', 'Choose an account.'); return; }
+  const date = String(data.get('date') || '');
+  if (!isValidISODate(date)) { setFieldError(form, 'date', 'That is not a real date.'); return; }
+  const today = todayISO();
+  if (date > today) { setFieldError(form, 'date', 'Entries cannot be dated in the future.'); return; }
+  const direction = kind === 'expense' && data.get('refund') !== 'on' ? 'out' : 'in';
+  const amountPence = parsed.pence;
+  const note = String(data.get('note') || '').trim();
+
+  // The same check as any withdrawal: warn before the account goes below zero.
+  if (direction === 'out' && !force) {
+    const entry = balancesAt(app.state, today).get(account.id) || { valuePence: 0 };
+    const existing = txId ? app.state.transactions.find((t) => t.id === txId) : null;
+    const original = existing && existing.accountId === account.id ? originalSigned(txId) : { pence: 0 };
+    const check = checkWithdrawal(account, entry.valuePence - original.pence, amountPence);
+    if (!check.ok) {
+      setFieldError(form, 'form', `${check.warning} Press save again to record it anyway.`);
+      form.dataset.forceNext = '1';
+      return;
+    }
+  }
+
+  commit((draft) => {
+    if (txId) {
+      const target = draft.transactions.find((t) => t.id === txId);
+      if (!target) throw new Error('That entry no longer exists');
+      Object.assign(target, { accountId: account.id, date, direction, amountPence, unitsE8: 0, unitPricePence: null, note, spendCategoryId: category.id });
+    } else {
+      draft.transactions.push({
+        id: nextId('tx'),
+        accountId: account.id,
+        date,
+        direction,
+        amountPence,
+        unitsE8: 0,
+        unitPricePence: null,
+        note,
+        spendCategoryId: category.id,
+        createdAt: new Date().toISOString()
+      });
+    }
+    draft.settings.spendAccountId = account.id;
+  }, { silent: true });
+
+  closeSheet();
+  if (app.view === 'spending') {
+    app.spend.kind = kind;
+    const range = S.periodRange(app.spend.period, app.spend.anchor || today);
+    if (date < range.start || date > range.end) app.spend.anchor = date;
+  }
+  render();
+}
+
+/* Categories: a list to manage them, and a form for one. */
+
+function categoriesSheet() {
+  const section = (kind, title) => `
+    <div class="section-head"><h3 class="section-title">${title}</h3></div>
+    <div class="list-group">
+      ${spendCategories(kind).map((c) => `
+      <button type="button" class="list-row" data-action="edit-category" data-arg="${esc(c.id)}">
+        ${spendTile(c, 'small')}
+        <span class="row-main"><span class="row-title">${esc(c.name)}</span>
+          <span class="row-sub">${esc(S.isFixedCategory(c.id) ? 'Catches anything without a category of its own' : `${(c.slot >= 0 ? S.SLOT_NAMES[c.slot] : 'Grey')}`)}</span></span>
+        <span class="row-end">${icon.chevron}</span>
+      </button>`).join('')}
+    </div>`;
+  openSheet('Categories', `
+    <p class="sheet-body">Every expense and every piece of income is filed under one of these.</p>
+    ${section('expense', 'Expenses')}
+    ${section('income', 'Income')}
+    <div class="form-actions">
+      <button type="button" class="button" data-action="close-sheet">Done</button>
+      <button type="button" class="button is-primary" data-action="new-category">${icon.plus}New category</button>
+    </div>`);
+}
+
+function categoryForm({ id = null, kind = 'expense', returnTo = null } = {}) {
+  const existing = id ? spendCategoryById(id) : null;
+  const k = existing ? existing.kind : kind;
+  const used = new Set(spendCategories(k).map((c) => c.slot));
+  const freeSlot = [0, 1, 2, 3, 4, 5, 6, 7].find((s) => !used.has(s));
+  const c = existing || { id: null, name: '', kind: k, icon: 'basket', slot: freeSlot === undefined ? 0 : freeSlot };
+  const fixed = existing && S.isFixedCategory(existing.id);
+  const slots = [...[0, 1, 2, 3, 4, 5, 6, 7], -1];
+  app.categoryReturn = returnTo;
+
+  openSheet(existing ? `Edit ${existing.name}` : 'New category', `
+    <form data-form="spend-category" data-arg="${esc(existing ? existing.id : '')}" novalidate>
+      <div class="cat-preview" style="--c:${spendColour(c.slot)}" data-preview>${spendTile(c, 'large')}</div>
+      <div class="field">
+        <label for="cat-name">Name</label>
+        <input class="input" id="cat-name" name="name" type="text" value="${esc(c.name)}" maxlength="40" autocomplete="off" required>
+        <p class="field-error" data-error="name" hidden></p>
+      </div>
+      ${existing ? `<input type="hidden" name="kind" value="${esc(k)}">
+        <p class="field-hint" style="margin:-8px 0 16px">${k === 'expense' ? 'An expense category.' : 'An income category.'}</p>` : `
+      <div class="field">
+        <span class="field-label" id="cat-kind-label">For</span>
+        <div class="segmented" role="group" aria-labelledby="cat-kind-label">
+          <button type="button" data-set-cat-kind="expense" aria-pressed="${k === 'expense'}">Expenses</button>
+          <button type="button" data-set-cat-kind="income" aria-pressed="${k === 'income'}">Income</button>
+        </div>
+        <input type="hidden" name="kind" value="${esc(k)}">
+      </div>`}
+      <fieldset class="field">
+        <legend class="field-label">Icon</legend>
+        <div class="icon-grid">
+          ${S.SPEND_ICONS.map((key) => `
+          <label class="icon-choice"><input type="radio" name="icon" value="${key}"${key === c.icon ? ' checked' : ''} aria-label="${esc(key)}">
+            <span class="spend-tile" aria-hidden="true" style="--c:${spendColour(c.slot)}">${spendGlyph(key)}</span></label>`).join('')}
+        </div>
+      </fieldset>
+      <fieldset class="field">
+        <legend class="field-label">Colour</legend>
+        <div class="swatch-grid">
+          ${slots.map((s) => `
+          <label class="swatch-choice"><input type="radio" name="slot" value="${s}"${s === c.slot ? ' checked' : ''}
+            aria-label="${esc(s >= 0 ? S.SLOT_NAMES[s] : 'Grey')}"><span style="background:${spendColour(s)}"></span></label>`).join('')}
+        </div>
+        <p class="field-hint">Each colour was checked so neighbours on the chart stay apart for colour blind eyes.</p>
+      </fieldset>
+      <div class="form-actions">
+        <button type="button" class="button" data-action="${returnTo ? 'category-back' : 'manage-categories'}">Cancel</button>
+        <button type="submit" class="button is-primary">${existing ? 'Save changes' : 'Add category'}</button>
+      </div>
+      ${existing && !fixed ? `<button type="button" class="button is-danger is-block" style="margin-top:10px"
+          data-action="delete-category" data-arg="${esc(existing.id)}">${icon.trash}Delete this category</button>` : ''}
+    </form>`);
+
+  const sheet = byId('sheet');
+  const form = sheet.querySelector('form');
+  const paint = () => {
+    const slot = Number(form.querySelector('input[name="slot"]:checked').value);
+    const glyph = form.querySelector('input[name="icon"]:checked').value;
+    form.querySelectorAll('.icon-choice .spend-tile').forEach((t) => { t.style.setProperty('--c', spendColour(slot)); });
+    form.querySelector('[data-preview]').innerHTML = spendTile({ slot, icon: glyph }, 'large');
+  };
+  form.addEventListener('change', (event) => {
+    if (event.target.name === 'slot' || event.target.name === 'icon') paint();
+  });
+  sheet.querySelectorAll('[data-set-cat-kind]').forEach((button) => {
+    button.addEventListener('click', () => {
+      sheet.querySelectorAll('[data-set-cat-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+      form.querySelector('input[name="kind"]').value = button.dataset.setCatKind;
+    });
+  });
+}
+
+function handleCategorySubmit(form) {
+  clearErrors(form);
+  const data = new FormData(form);
+  const id = form.dataset.arg || null;
+  const existing = id ? spendCategoryById(id) : null;
+  const kind = existing ? existing.kind : (data.get('kind') === 'income' ? 'income' : 'expense');
+  const name = String(data.get('name') || '').trim().replace(/\s+/g, ' ');
+  if (!name) { setFieldError(form, 'name', 'Give the category a name.'); return; }
+  if (spendCategories(kind).some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) {
+    setFieldError(form, 'name', 'There is already a category with that name.');
+    return;
+  }
+  const iconKey = S.SPEND_ICONS.includes(String(data.get('icon'))) ? String(data.get('icon')) : 'dots';
+  const slotRaw = Number(data.get('slot'));
+  const slot = Number.isInteger(slotRaw) && slotRaw >= -1 && slotRaw < S.SPEND_SLOTS ? slotRaw : -1;
+  let newId = id;
+  commit((draft) => {
+    if (existing) {
+      Object.assign(draft.spendCategories.find((c) => c.id === id), { name, icon: iconKey, slot });
+    } else {
+      newId = nextId('sc');
+      // Kept just ahead of Other, which stays last in its group.
+      const other = draft.spendCategories.findIndex((c) => c.id === (kind === 'expense' ? S.OTHER_EXPENSE_ID : S.OTHER_INCOME_ID));
+      const item = { id: newId, name, kind, icon: iconKey, slot };
+      if (other >= 0) draft.spendCategories.splice(other, 0, item);
+      else draft.spendCategories.push(item);
+    }
+  }, { silent: true });
+  const back = app.categoryReturn;
+  app.categoryReturn = null;
+  render();
+  if (back) spendForm({ txId: back.txId, draft: { ...back, kind, categoryId: newId } });
+  else categoriesSheet();
 }
 
 /* ---------------- Settings ---------------- */
@@ -746,6 +1278,11 @@ function renderSettings() {
             ${{ system: 'Automatic', dark: 'Dark', light: 'Light' }[value]}</button>`).join('')}
       </div>
       <p class="field-hint" style="margin-top:8px">Automatic follows your phone, and uses dark when it has no preference.</p>
+    </div>
+
+    <div class="section-head"><h2 class="section-title">Spending</h2></div>
+    <div class="list-group">
+      ${settingsRow({ action: 'manage-categories', glyph: icon.sliders, title: 'Spending categories', sub: `${spendCategories('expense').length} for expenses, ${spendCategories('income').length} for income` })}
     </div>
 
     <div class="section-head"><h2 class="section-title">Accounts and prices</h2></div>
@@ -1053,7 +1590,7 @@ function drawPlan(host, plan) {
 
         ${status.milestones.length ? `<article class="card">
           <h2 class="card-title">Milestones</h2>
-          <div class="list-group is-inset" style="margin-top:8px">${milestones}</div>
+          <div class="list-group is-inset is-wrapping" style="margin-top:8px">${milestones}</div>
         </article>` : ''}
 
         ${plan.purchase ? purchaseCard(plan, status, compare) : ''}
@@ -1119,6 +1656,32 @@ function homePlanCard(today) {
       <span class="plan-card-head"><span class="plan-card-name">${esc(plan.name)}</span>${chip(PLAN_CHIPS[t.status])}</span>
       <span class="plan-card-line">${esc(line)}</span>
       ${next ? `<span class="plan-card-next">${esc(`Next: ${next.title}, ${monthText(when)}`)}</span>` : ''}
+    </button>`;
+}
+
+/** This month's spending on Home: the total, the split and the biggest categories. */
+function homeSpendCard(today, where = '') {
+  if (!S.spendAccounts(activeAccounts(app.state)).length) return '';
+  const range = S.periodRange('month', today);
+  const summary = S.spendingSummary(app.state, { kind: 'expense', start: range.start, end: range.end });
+  const month = range.label.split(' ')[0];
+  if (!summary.totalPence) {
+    const ever = app.state.transactions.some((t) => t.spendCategoryId);
+    return `
+    <button type="button" class="plan-card spend-home ${where}" data-action="go" data-view="spending">
+      <span class="plan-card-head"><span class="plan-card-name">Spending</span><span class="plan-card-figure">£0.00</span></span>
+      <span class="plan-card-next">${esc(ever ? `Nothing spent in ${month} yet.` : 'Record what leaves your current account and see where it goes.')}</span>
+    </button>`;
+  }
+  const order = spendCategories('expense').map((c) => c.id);
+  const parts = summary.rows.filter((r) => r.pence > 0)
+    .sort((a, b) => order.indexOf(a.category.id) - order.indexOf(b.category.id));
+  const top = summary.rows.slice(0, 3).map((r) => `${r.category.name} ${formatMoney(r.pence)}`).join(', ');
+  return `
+    <button type="button" class="plan-card spend-home ${where}" data-action="go" data-view="spending">
+      <span class="plan-card-head"><span class="plan-card-name">Spent in ${esc(month)}</span><span class="plan-card-figure">${esc(formatMoney(summary.totalPence))}</span></span>
+      <span class="share-bar is-tight" aria-hidden="true">${parts.map((r) => `<span style="flex:${r.pence} 1 0;background:${spendColour(r.category.slot)}"></span>`).join('')}</span>
+      <span class="plan-card-next">${esc(`Most on ${top}`)}</span>
     </button>`;
 }
 
@@ -1649,6 +2212,16 @@ function transactionForm({ accountId, direction = 'in', txId = null }) {
         </div>
       </div>
       <p class="field-hint" style="margin-top:-8px">Backdate freely. Every chart puts the entry in its right place.</p>
+      ${account.type === 'balance' ? `
+      <div class="field" style="margin-top:16px">
+        <label for="tx-spend">Spending category</label>
+        <select class="select" id="tx-spend" name="spendCategoryId">
+          <option value="">None, not spending or income</option>
+          <optgroup label="Expenses">${spendCategories('expense').map((c) => `<option value="${esc(c.id)}"${existing && existing.spendCategoryId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>
+          <optgroup label="Income">${spendCategories('income').map((c) => `<option value="${esc(c.id)}"${existing && existing.spendCategoryId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>
+        </select>
+        <p class="field-hint">Choose one and the entry counts on the Spending tab. Leave it for moving money between your own accounts.</p>
+      </div>` : ''}
       <p class="field-error" data-error="form" hidden style="margin-top:12px"></p>
       <div class="form-actions">
         <button type="button" class="button" data-action="close-sheet">Cancel</button>
@@ -1905,13 +2478,18 @@ function handleTransactionSubmit(form, { force = false } = {}) {
     }
   }
 
+  const spendId = account.type === 'balance' ? String(data.get('spendCategoryId') || '') : '';
+  const spendCategoryId = spendCategoryById(spendId) ? spendId : '';
+
   commit((draft) => {
     const note = String(data.get('note') || '').trim();
     if (txId) {
       const target = draft.transactions.find((t) => t.id === txId);
       Object.assign(target, { direction, amountPence, unitsE8, unitPricePence, date, note });
+      if (spendCategoryId) target.spendCategoryId = spendCategoryId;
+      else delete target.spendCategoryId;
     } else {
-      draft.transactions.push({
+      const tx = {
         id: nextId('tx'),
         accountId: account.id,
         date,
@@ -1921,7 +2499,9 @@ function handleTransactionSubmit(form, { force = false } = {}) {
         unitPricePence,
         note,
         createdAt: new Date().toISOString()
-      });
+      };
+      if (spendCategoryId) tx.spendCategoryId = spendCategoryId;
+      draft.transactions.push(tx);
     }
   }, { silent: true });
 
@@ -2680,7 +3260,8 @@ const ACTIONS = {
   'set-range'(el) { commit((draft) => { draft.settings.netWorthRange = el.dataset.range; }); },
 
   fab() {
-    if (app.view === 'account' && app.accountId) transactionForm({ accountId: app.accountId, direction: 'in' });
+    if (app.view === 'spending') spendForm({ kind: app.spend.kind });
+    else if (app.view === 'account' && app.accountId) transactionForm({ accountId: app.accountId, direction: 'in' });
     else accountPicker();
   },
 
@@ -2788,7 +3369,76 @@ const ACTIONS = {
   },
 
   'new-tx'(el) { transactionForm({ accountId: el.dataset.arg, direction: el.dataset.dir || 'in' }); },
-  'edit-tx'(el) { transactionForm({ txId: el.dataset.arg }); },
+  'edit-tx'(el) {
+    const tx = app.state.transactions.find((t) => t.id === el.dataset.arg);
+    if (tx && tx.spendCategoryId) spendForm({ txId: tx.id });
+    else transactionForm({ txId: el.dataset.arg });
+  },
+
+  'activity-more'() {
+    app.activityLimit = (app.activityLimit || ACTIVITY_PAGE) + ACTIVITY_PAGE * 2;
+    const y = window.scrollY;
+    renderActivityList();
+    window.scrollTo(0, y);
+  },
+
+  'spend-kind'(el) { app.spend.kind = el.dataset.arg === 'income' ? 'income' : 'expense'; app.spend.filter = ''; render(); },
+  'spend-period'(el) { app.spend.period = S.PERIODS.includes(el.dataset.arg) ? el.dataset.arg : 'month'; render(); },
+  'spend-shift'(el) {
+    const today = todayISO();
+    const next = S.shiftPeriod(app.spend.period, app.spend.anchor || today, Number(el.dataset.arg) || 0);
+    app.spend.anchor = next > today ? today : next;
+    render();
+  },
+  'spend-today'() { app.spend.anchor = todayISO(); render(); },
+  'spend-filter'(el) {
+    app.spend.filter = el.dataset.arg || '';
+    render();
+    const target = byId('view-spending').querySelector(app.spend.filter ? '.spend-side .section-head' : '.spend-hero');
+    if (app.spend.filter && target && target.getBoundingClientRect().top > window.innerHeight - 80) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  },
+  'new-spend'() { spendForm({ kind: app.view === 'spending' ? app.spend.kind : 'expense' }); },
+  'manage-categories': categoriesSheet,
+  'new-category'() { categoryForm({ kind: app.view === 'spending' ? app.spend.kind : 'expense' }); },
+  'edit-category'(el) { categoryForm({ id: el.dataset.arg }); },
+  'spend-new-category'() {
+    const form = byId('sheet').querySelector('form[data-form="spend"]');
+    if (!form) return;
+    const draft = spendDraft(form);
+    categoryForm({ kind: draft.kind, returnTo: draft });
+  },
+  'category-back'() {
+    const back = app.categoryReturn;
+    app.categoryReturn = null;
+    if (back) spendForm({ txId: back.txId, draft: back });
+    else closeSheet();
+  },
+  'delete-category'(el) {
+    const category = spendCategoryById(el.dataset.arg);
+    if (!category || S.isFixedCategory(category.id)) return;
+    const other = category.kind === 'income' ? S.OTHER_INCOME_ID : S.OTHER_EXPENSE_ID;
+    const count = app.state.transactions.filter((t) => t.spendCategoryId === category.id).length;
+    const otherName = (spendCategoryById(other) || { name: 'Other' }).name;
+    confirmSheet({
+      title: `Delete ${category.name}?`,
+      body: count
+        ? `Its ${count} ${count === 1 ? 'entry moves' : 'entries move'} to ${otherName}. The money itself is not touched.`
+        : 'Nothing is filed under it yet, so nothing else changes.',
+      confirmLabel: 'Delete it',
+      danger: true,
+      onConfirm: () => {
+        commit((draft) => {
+          for (const t of draft.transactions) if (t.spendCategoryId === category.id) t.spendCategoryId = other;
+          draft.spendCategories = draft.spendCategories.filter((c) => c.id !== category.id);
+        }, { silent: true });
+        if (app.spend.filter === category.id) app.spend.filter = '';
+        render();
+        categoriesSheet();
+      }
+    });
+  },
 
   'delete-tx'(el) {
     const tx = app.state.transactions.find((t) => t.id === el.dataset.arg);
@@ -2989,7 +3639,12 @@ document.addEventListener('submit', (event) => {
       const force = form.dataset.forceNext === '1';
       form.dataset.forceNext = '';
       handleTransactionSubmit(form, { force });
-    } else if (kind === 'goal') handleGoalSubmit(form);
+    } else if (kind === 'spend') {
+      const force = form.dataset.forceNext === '1';
+      form.dataset.forceNext = '';
+      handleSpendSubmit(form, { force });
+    } else if (kind === 'spend-category') handleCategorySubmit(form);
+    else if (kind === 'goal') handleGoalSubmit(form);
     else if (kind === 'plan-settings') handlePlanSettingsSubmit(form);
     else if (kind === 'plan-line') handlePlanLineSubmit(form);
     else if (kind === 'plan-phase') handlePlanPhaseSubmit(form);
@@ -3024,7 +3679,13 @@ document.addEventListener('input', (event) => {
   const el = event.target.closest && event.target.closest('[data-input]');
   if (!el) return;
   if (el.dataset.input === 'home-search') { app.homeQuery = el.value; applyHomeFilter(); }
-  else if (el.dataset.input === 'activity-search') { app.activityQuery = el.value; applyActivityFilter(); }
+  else if (el.dataset.input === 'activity-search') {
+    app.activityQuery = el.value;
+    // Older entries are drawn the first time a search needs them.
+    const holder = byId('activity-list');
+    if (holder && holder.dataset.all !== 'true' && el.value.trim()) renderActivityList();
+    else applyActivityFilter();
+  }
 });
 
 document.addEventListener('keydown', (event) => {

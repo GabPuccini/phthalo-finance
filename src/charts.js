@@ -50,7 +50,7 @@ import {
   seriesChange
 } from './logic.js';
 
-import { categoryGlyph, icon } from './icons.js';
+import { categoryGlyph, icon, spendGlyph } from './icons.js';
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
@@ -185,7 +185,7 @@ function emptyChart(title, hint) {
 }
 
 /** The table twin of a chart, so no value is ever only reachable by hovering. */
-function tableView(caption, headers, rows) {
+export function tableView(caption, headers, rows) {
   if (!rows.length) return '';
   return `<details class="table-view"><summary>Show the numbers</summary>
     <table class="data-table">
@@ -200,6 +200,73 @@ function legend(items) {
     <li><span class="legend-swatch" style="background:${item.colour}"></span>
       <span class="legend-name">${esc(item.name)}</span>
       ${item.value ? `<span class="legend-value">${esc(item.value)}</span>` : ''}</li>`).join('')}</ul>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Spending                                                            */
+/* ------------------------------------------------------------------ */
+
+/** The colour token for a spending category's palette slot, or the neutral grey. */
+export function spendColour(slot) {
+  return `var(--spend-${Number.isInteger(slot) && slot >= 0 ? slot : 'n'})`;
+}
+
+/** A round tile tinted with the category's colour, carrying its glyph. */
+export function spendTile(category, size = '') {
+  const slot = category && Number.isInteger(category.slot) && category.slot >= 0 ? category.slot : 'n';
+  return `<span class="spend-tile${size ? ` is-${size}` : ''}" style="--c:var(--spend-${slot})" aria-hidden="true">${spendGlyph(category ? category.icon : 'dots')}</span>`;
+}
+
+function annulusPath(cx, cy, outer, inner, a0, a1) {
+  const f = (n) => n.toFixed(2);
+  const pt = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  const [x0, y0] = pt(outer, a0);
+  const [x1, y1] = pt(outer, a1);
+  const [x2, y2] = pt(inner, a1);
+  const [x3, y3] = pt(inner, a0);
+  return `M${f(x0)},${f(y0)}A${outer},${outer} 0 ${large} 1 ${f(x1)},${f(y1)}`
+    + `L${f(x2)},${f(y2)}A${inner},${inner} 0 ${large} 0 ${f(x3)},${f(y3)}Z`;
+}
+
+/**
+ * The share of each category as a ring, total in the middle. Segments
+ * keep the categories' own order, not their size, so each colour always
+ * sits beside the neighbours it was checked against. A 2px gap in the
+ * surface colour separates them. The list under the chart carries every
+ * name and number, so nothing depends on telling colours apart.
+ */
+export function donutChart({ rows, order, size = 216, label, value, sub }) {
+  const total = rows.reduce((n, r) => n + r.pence, 0);
+  const cx = size / 2;
+  const cy = size / 2;
+  const outer = size / 2 - 2;
+  const inner = outer - Math.max(18, Math.round(size * 0.12));
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const shown = rows.filter((r) => r.pence > 0)
+    .sort((a, b) => (rank.get(a.category.id) ?? 999) - (rank.get(b.category.id) ?? 999));
+  let marks = '';
+  if (!total || !shown.length) {
+    marks = `<circle cx="${cx}" cy="${cy}" r="${(outer + inner) / 2}" fill="none" stroke="var(--ring-track)" stroke-width="${outer - inner}"/>`;
+  } else if (shown.length === 1) {
+    const r = shown[0];
+    marks = `<path class="mark" d="${annulusPath(cx, cy, outer, inner, 0, Math.PI)}${annulusPath(cx, cy, outer, inner, Math.PI, Math.PI * 2 - 1e-6)}"
+      fill="${spendColour(r.category.slot)}" ${tip(formatMoney(r.pence), `${r.category.name}, 100%`)}/>`;
+  } else {
+    let angle = 0;
+    marks = shown.map((r) => {
+      const sweep = (r.pence / total) * Math.PI * 2;
+      const path = annulusPath(cx, cy, outer, inner, angle, angle + sweep);
+      angle += sweep;
+      const pct = Math.round((r.pence / total) * 100);
+      return `<path class="mark donut-mark" d="${path}" fill="${spendColour(r.category.slot)}"
+        ${tip(formatMoney(r.pence), `${r.category.name}, ${pct < 1 ? 'under 1' : pct}%`)}/>`;
+    }).join('');
+  }
+  return `<div class="donut" style="width:${size}px;height:${size}px">
+      ${svgOpen(size, size, label)}${marks}</svg>
+      <div class="donut-centre"><span class="donut-value">${esc(value)}</span><span class="donut-sub">${esc(sub)}</span></div>
+    </div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -576,7 +643,7 @@ export function goalsVisual({ state, today, width }) {
   return { title: goalsTitle(progressRows), body };
 }
 
-function columnChart({ rows, width, label, series }) {
+export function columnChart({ rows, width, label, series }) {
   // series: [{ key, colour, name }] read from each row by key.
   const height = 200;
   const padBottom = 30;
