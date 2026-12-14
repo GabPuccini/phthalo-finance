@@ -2596,27 +2596,13 @@ function hideTooltip() {
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || window.location.protocol === 'file:') return;
+  // A page that opened under a worker is being updated when the worker
+  // changes. A page that opened without one is a first install, where the
+  // worker taking charge must not reload anything.
+  const hadController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.register('./sw.js').then((registration) => {
-    const offer = () => {
-      if (!navigator.serviceWorker.controller) return; // a first install, not an update
-      addBanner({
-        kind: 'info',
-        key: 'sw-update',
-        title: 'A new version is ready',
-        body: 'Reload to pick it up. Your data is not affected.',
-        actions: [{ label: 'Reload now', action: 'apply-update', primary: true }]
-      });
-    };
-    const track = (worker) => {
-      if (!worker) return;
-      worker.addEventListener('statechange', () => { if (worker.state === 'installed') offer(); });
-    };
-    // The browser may have found and even finished installing an update
-    // before this page got here, in which case updatefound has already
-    // fired. Catch all three moments, not just the event.
-    if (registration.waiting) offer();
-    track(registration.installing);
-    registration.addEventListener('updatefound', () => track(registration.installing));
+    // Releases before this one left a new worker waiting for a tap. Wake it.
+    if (registration.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
   }).catch(() => {
     // Offline support is a bonus, never a reason to break the app.
   });
@@ -2628,11 +2614,21 @@ function registerServiceWorker() {
     navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
   });
 
-  // Only reload when the person asked for the new version. A brand new
-  // install also changes the controller, as the worker takes charge of the
-  // page, and reloading then would wipe the first run screen for nothing.
+  // A new release has taken over, so move onto it. Every entry is saved the
+  // moment it is made, so a reload loses nothing, unless a sheet is open
+  // with something half typed; then ask instead.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!updateRequested || reloading) return;
+    if (reloading || (!hadController && !updateRequested)) return;
+    if (app.sheetOpen && !updateRequested) {
+      addBanner({
+        kind: 'info',
+        key: 'sw-update',
+        title: 'A new version is ready',
+        body: 'Reload to pick it up. Your data is not affected.',
+        actions: [{ label: 'Reload now', action: 'apply-update', primary: true }]
+      });
+      return;
+    }
     reloading = true;
     window.location.reload();
   });

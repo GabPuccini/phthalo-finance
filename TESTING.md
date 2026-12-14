@@ -144,7 +144,7 @@ app opened again.
 | --- | --- | --- |
 | The phone still has the old page cached | The old version keeps running whole, never half updated, and the next cold start opens the redesign | **Pass,** all 127 entries intact, old cache gone |
 | The phone fetches the new page fresh | The mismatch is spotted, the app repairs itself with one reload and opens the redesign | **Pass,** all 127 entries intact, works offline straight after |
-| A later release | "A new version is ready", tap, and it switches to the new cache | **Pass,** data intact |
+| A later release | The new release takes over by itself and the page reloads onto it, or offers "Reload now" if an entry sheet is open | **Pass,** data intact |
 
 The new service worker serves the page and its code from one cache per release, so this
 cannot happen again, and `tools/stamp-sw.mjs` plus a test make sure every release changes

@@ -10,9 +10,11 @@
  * network and the scripts from the cache, which allowed exactly that.
  *
  * A new release is a new sw.js. The browser notices, this worker installs
- * the new files into a fresh cache and waits, and the page offers "A new
- * version is ready". Tapping it activates the new cache and deletes the old
- * one. CACHE_VERSION is stamped from a hash of the files by
+ * the new files into a fresh cache and takes over straight away, deleting
+ * the old cache, and the page reloads itself onto the new release. Nobody
+ * has to find a button: an ordinary reload, or simply coming back to the
+ * app, is enough. Only when an entry sheet is open does the page wait and
+ * offer "Reload now" instead, so nothing half typed is lost. CACHE_VERSION is stamped from a hash of the files by
  * tools/stamp-sw.mjs, and a test fails if the files change without it, so a
  * release cannot go out under an old version and be served stale forever.
  *
@@ -20,7 +22,7 @@
  * subfolder on GitHub Pages, not from the domain root.
  */
 
-const CACHE_VERSION = '28fd350990be';
+const CACHE_VERSION = '2cf5b088dfdb';
 const CACHE_NAME = `phthalo-finance-${CACHE_VERSION}`;
 
 const PRECACHE = [
@@ -56,6 +58,9 @@ self.addEventListener('install', (event) => {
         // A missing optional file must not stop the app installing.
       }
     }));
+    // Take over at once rather than waiting for every tab to close, which
+    // on a phone, with an installed app, may never happen.
+    await self.skipWaiting();
   })());
 });
 
