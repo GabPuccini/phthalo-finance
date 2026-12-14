@@ -1656,6 +1656,24 @@ test('a linked account with nothing recorded is not read as a loan paid off', ()
   assert.deepEqual(status.outside.map((a) => a.id), ['acc_cur']);
 });
 
+test('a linked pot with nothing recorded counts as the £0 it holds, not the plan figure', () => {
+  const p = plan([
+    { id: 'crypto', name: 'Crypto', kind: 'asset', accountIds: ['acc_btc'], startPence: 68000, phases: [] },
+    { id: 'cash', name: 'Cash', kind: 'asset', accountIds: ['acc_cash'], startPence: 100000, phases: [] }
+  ], { years: 5 });
+  const state = makeState([account('acc_btc', 'Bitcoin', 'balance', 'Crypto'), account('acc_cash', 'Cash', 'balance', 'Cash')],
+    [tx('acc_cash', '2026-05-01', 'in', 1000)]);
+  const status = P.planStatus(p, state, '2026-10-15');
+  assert.deepEqual(status.unrecorded, []);
+  assert.equal(status.perLine.find((r) => r.key === 'crypto').actualPence, 0);
+  assert.equal(status.today.actualPence, 100000);
+  assert.equal(status.today.status, 'behind');
+  assert.equal(status.forecast.points[0].values.crypto, 0);
+  // Before anything was recorded at all, the plan's own figures stand in.
+  assert.equal(P.linkedActuals(p, state, '2026-04-15').crypto, null);
+  assert.equal(P.linkedActuals(p, state, '2026-06-01').crypto, 0);
+});
+
 test('a debt recorded at zero is cleared in the forecast, and its payment moves on next month', () => {
   const p = plan([
     { id: 'loan', name: 'Loan', kind: 'debt', accountIds: ['acc_debt'], startPence: 500000, paymentPence: 10000, redirectTo: 'pot' },

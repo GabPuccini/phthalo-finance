@@ -454,15 +454,21 @@ export function keyName(plan, key) {
 const isDebtKey = (plan, key) => key === 'mortgage' || (plan.lines.find((l) => l.id === key) || {}).kind === 'debt';
 
 /**
- * Which live accounts each key is linked to, and the date of the first
- * entry on any of them. A key with linked accounts but nothing recorded
- * yet is not compared: an empty loan account would otherwise read as a
- * loan paid off.
+ * Which live accounts each key is linked to, and the date from which
+ * their real balance counts.
+ *
+ * A pot of money counts from the day you first recorded anything at all,
+ * so an account you have put nothing into reads as the £0 it holds, not
+ * as the plan's figure. A debt, and the house, count only from their own
+ * first entry: an empty loan account would otherwise read as a loan paid
+ * off, and an empty house account as a house worth nothing.
  */
 export function planLinks(plan, state) {
   const live = new Set(state.accounts.filter((a) => !a.archived).map((a) => a.id));
   const first = new Map();
+  let started = null;
   for (const tx of sortedTransactions(state)) {
+    if (!started) started = tx.date;
     if (!first.has(tx.accountId)) first.set(tx.accountId, tx.date);
   }
   const accountIdsFor = (key) => {
@@ -474,7 +480,9 @@ export function planLinks(plan, state) {
   for (const key of planKeys(plan)) {
     const accountIds = accountIdsFor(key).filter((id) => live.has(id));
     const dates = accountIds.map((id) => first.get(id)).filter(Boolean).sort();
-    out[key] = { accountIds, firstDate: dates.length ? dates[0] : null };
+    const own = dates.length ? dates[0] : null;
+    const pot = accountIds.length && key !== 'house' && !isDebtKey(plan, key);
+    out[key] = { accountIds, firstDate: pot ? started : own };
   }
   return out;
 }

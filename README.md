@@ -155,7 +155,10 @@ minimum and pay the buying costs, and whatever they cannot cover comes out of th
 named for what is left over, going below zero if it has to, so the net worth stays
 honest.
 
-Each line can be linked to one or more accounts. The screen then shows:
+Each line can be linked to one or more accounts. A linked pot counts its real balance from
+the day you first record anything, so an account you have put nothing into counts as £0.
+A debt, and the house, are only compared once something is recorded against them, so an
+empty loan account is never read as a loan paid off. The screen then shows:
 
 * whether your linked accounts are ahead of, behind or on the plan today;
 * a chart of the plan, where you have actually been, and a forecast that runs the same
