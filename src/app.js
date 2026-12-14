@@ -57,6 +57,7 @@ import {
   shortDate,
   spendColour,
   spendTile,
+  sparkBars,
   statusChip,
   tableView
 } from './charts.js';
@@ -754,18 +755,46 @@ function spendAmountText(tx) {
 
 function spendRow(tx, category, account, { showAccount = true } = {}) {
   const out = tx.direction === 'out';
-  const sub = [tx.note, showAccount || !account ? (account ? account.name : 'Deleted account') : ''].filter(Boolean).join(' · ')
-    || (account ? account.name : 'Deleted account');
+  const loose = category.id === NO_CATEGORY;
+  const sub = loose
+    ? ['No category', showAccount && account ? account.name : ''].filter(Boolean).join(' · ')
+    : [tx.note, showAccount || !account ? (account ? account.name : 'Deleted account') : ''].filter(Boolean).join(' · ')
+      || (account ? account.name : 'Deleted account');
   const amount = spendAmountText(tx);
   return `
     <button type="button" class="list-row" data-action="edit-tx" data-arg="${esc(tx.id)}">
       ${spendTile(category, 'small')}
       <span class="row-main">
-        <span class="row-title">${esc(category.name)}${!out && category.kind === 'expense' ? ' refund' : ''}</span>
+        <span class="row-title">${esc(loose ? (tx.note || 'Money out') : category.name)}${!loose && !out && category.kind === 'expense' ? ' refund' : ''}</span>
         <span class="row-sub">${esc(sub)}</span>
       </span>
       <span class="row-end"><span class="row-amount ${out ? 'is-out' : 'is-in'}">${esc(amount)}</span></span>
     </button>`;
+}
+
+function ordinal(n) {
+  const rest = n % 100;
+  if (rest >= 11 && rest <= 13) return `${n}th`;
+  return `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'}`;
+}
+
+const NO_CATEGORY = '__none';
+
+/**
+ * A short sentence comparing an amount with the usual, and its tone.
+ * Spending more than usual reads as a warning; for income, more is good.
+ */
+function changeWords(change, usual, isExpense) {
+  const verdict = S.changeVerdict(change, usual);
+  if (verdict === 'none') return null;
+  if (verdict === 'same') return { verdict, tone: 'is-flat', arrow: '', text: 'About the same as usual' };
+  const more = verdict === 'more';
+  return {
+    verdict,
+    tone: more === isExpense ? 'is-negative' : 'is-positive',
+    arrow: more ? icon.up : icon.down,
+    text: `${formatMoney(Math.abs(change))} ${more ? 'more' : 'less'}`
+  };
 }
 
 function renderSpending() {
@@ -777,9 +806,12 @@ function renderSpending() {
   const isExpense = kind === 'expense';
   const range = S.periodRange(ui.period, ui.anchor);
   const summary = S.spendingSummary(app.state, { kind, start: range.start, end: range.end });
-  if (ui.filter && !summary.rows.some((r) => r.category.id === ui.filter)) ui.filter = '';
-  const entries = S.spendEntries(app.state, kind, range.start, range.end)
-    .filter((r) => !ui.filter || r.category.id === ui.filter);
+  const loose = kind === 'expense' ? S.uncategorisedOut(app.state, { start: range.start, end: range.end }) : [];
+  if (ui.filter === NO_CATEGORY ? !loose.length : (ui.filter && !summary.rows.some((r) => r.category.id === ui.filter))) ui.filter = '';
+  const looseCategory = { id: NO_CATEGORY, name: 'No category', kind: 'expense', icon: 'dots', slot: -1 };
+  const entries = ui.filter === NO_CATEGORY
+    ? loose.map((tx) => ({ tx, category: looseCategory }))
+    : S.spendEntries(app.state, kind, range.start, range.end).filter((r) => !ui.filter || r.category.id === ui.filter);
   const accountsById = new Map(app.state.accounts.map((a) => [a.id, a]));
   const usable = S.spendAccounts(activeAccounts(app.state));
   const isCurrent = range.start <= today && today <= range.end;
@@ -802,6 +834,18 @@ function renderSpending() {
       <p class="period-label" aria-live="polite">${esc(range.label)}</p>
       <button type="button" class="icon-button is-round" data-action="spend-shift" data-arg="1" aria-label="Next ${PERIOD_NOUN[ui.period]}"${range.end >= today ? ' disabled' : ''}>${icon.chevron}</button>
     </div>`;
+
+  const trends = S.categoryTrends(app.state, { kind, anchor: ui.anchor, today });
+  const monthName = monthLabel(trends.month).split(' ')[0];
+  const byThe = trends.partial ? ` by the ${ordinal(trends.throughDay)}` : '';
+  let heroCompare = '';
+  if (ui.period === 'month' && trends.compared) {
+    const words = changeWords(trends.total.change, trends.total.usual, isExpense);
+    if (words) {
+      const tail = words.verdict === 'same' ? byThe : ` than usual${byThe}`;
+      heroCompare = `<p class="spend-compare"><span class="delta-chip ${words.tone}">${words.arrow}${esc(words.text + tail)}</span></p>`;
+    }
+  }
 
   const total = formatMoney(summary.totalPence);
   const donut = donutChart({
@@ -847,20 +891,84 @@ function renderSpending() {
   }).join('')}
     </div>` : '';
 
-  const months = S.monthlySpending(app.state, { kind, anchor: ui.anchor, months: 6 });
+  // Money that left an everyday account with no category: shown, not counted.
+  const loosePence = loose.reduce((n, tx) => n + tx.amountPence, 0);
+  const looseOn = ui.filter === NO_CATEGORY;
+  const looseRow = loose.length ? `
+    <div class="list-group spend-loose">
+      <button type="button" class="list-row spend-cat-row" data-action="spend-filter" data-arg="${looseOn ? '' : NO_CATEGORY}" aria-pressed="${looseOn}">
+        ${spendTile(looseCategory)}
+        <span class="row-main">
+          <span class="row-title">Not in a category</span>
+          <span class="row-sub">${loose.length} ${loose.length === 1 ? 'entry' : 'entries'} out of your account, not counted as spending</span>
+        </span>
+        <span class="row-end"><span class="row-amount">${esc(formatMoney(loosePence))}</span></span>
+      </button>
+    </div>` : '';
+
+  // Each category against the owner's usual, for the month on screen.
+  const compareRows = trends.rows.filter((r) => r.pence || r.usual);
+  const compareCard = compareRows.length ? `
+    <article class="card spend-habits">
+      <h3 class="card-title">${esc(`${monthName} against your usual`)}</h3>
+      <p class="card-subtitle">${esc(!trends.compared
+    ? 'Comparisons start once a month before this one has been recorded.'
+    : trends.partial
+      ? `So far this month, against the average of the last ${trends.compared === 1 ? 'month' : `${trends.compared} months`} up to the ${ordinal(trends.throughDay)}.`
+      : `Against the average of the ${trends.compared === 1 ? 'month' : `${trends.compared} months`} before.`)}</p>
+      <div class="list-group is-flush habit-list">
+        ${compareRows.map((r) => {
+    const words = changeWords(r.change, r.usual, isExpense);
+    const pressed = ui.filter === r.category.id;
+    return `
+        <button type="button" class="list-row habit-row" data-action="spend-filter" data-arg="${esc(pressed ? '' : r.category.id)}" aria-pressed="${pressed}">
+          ${spendTile(r.category, 'small')}
+          <span class="row-main">
+            <span class="row-title">${esc(r.category.name)}</span>
+            <span class="row-sub">${r.usual === null ? 'No earlier month yet' : `Usual ${esc(formatMoney(r.usual))}`}</span>
+            ${sparkBars(r.series, spendColour(r.category.slot), { width: 78, height: 18 })}
+          </span>
+          <span class="row-end">
+            <span class="row-amount">${esc(formatMoney(r.pence))}</span>
+            ${words ? `<span class="habit-change ${words.tone}">${words.arrow}${esc(words.verdict === 'same' ? 'As usual' : words.text)}</span>` : ''}
+          </span>
+        </button>`;
+  }).join('')}
+      </div>
+      ${tableView(`${isExpense ? 'Spending' : 'Income'} by category and month`,
+    ['Category', ...trends.months.map((m, i) => {
+      const short = monthLabel(m).split(' ')[0].slice(0, 3);
+      return i === trends.months.length - 1 && trends.partial ? `${short} so far` : short;
+    }), 'Usual'],
+    compareRows.map((r) => [r.category.name, ...r.series.map((p) => formatMoney(p)), r.usual === null ? 'None yet' : formatMoney(r.usual)]))}
+    </article>` : '';
+
+  // The month by month chart follows the chosen category, with its average.
+  const filtered = ui.filter && ui.filter !== NO_CATEGORY ? spendCategoryById(ui.filter) || spendCategoryById(S.OTHER_EXPENSE_ID) : null;
+  const months = filtered
+    ? S.categoryMonthly(app.state, { categoryId: filtered.id, anchor: ui.anchor, months: 6 })
+    : S.monthlySpending(app.state, { kind, anchor: ui.anchor, months: 6 });
+  const firstMonth = S.firstSpendMonth(app.state, kind);
+  const thisMonth = today.slice(0, 7);
+  const settled = months.filter((m) => firstMonth && m.month >= firstMonth && m.month !== thisMonth);
+  const averagePence = settled.length ? Math.round(settled.reduce((n, m) => n + m.pence, 0) / settled.length) : 0;
+  const seriesName = filtered ? filtered.name : (isExpense ? 'Spent' : 'Received');
   const trendBody = months.some((m) => m.pence)
     ? `${columnChart({
       rows: months,
       width: Math.max(240, Math.min(contentWidth(host), 560) - 36),
-      label: `${isExpense ? 'Spending' : 'Income'} in each of the six months to ${monthLabel(months[months.length - 1].month)}`,
-      series: [{ key: 'pence', name: isExpense ? 'Spent' : 'Received', colour: 'var(--accent)' }]
+      label: `${filtered ? filtered.name : (isExpense ? 'Spending' : 'Income')} in each of the six months to ${monthLabel(months[months.length - 1].month)}${averagePence ? `, averaging ${formatMoney(averagePence)}` : ''}`,
+      series: [{ key: 'pence', name: seriesName, colour: filtered ? spendColour(filtered.slot) : 'var(--accent)' }],
+      reference: averagePence && settled.length > 1 ? { value: averagePence, label: `Average ${formatMoney(averagePence, { showPence: false })}` } : null
     })}
-      ${tableView(`${isExpense ? 'Spending' : 'Income'} by month`, ['Month', isExpense ? 'Spent' : 'Received'], months.map((m) => [monthLabel(m.month), formatMoney(m.pence)]))}`
+      ${tableView(`${seriesName} by month`, ['Month', isExpense ? 'Spent' : 'Received'], months.map((m) => [monthLabel(m.month), formatMoney(m.pence)]))}`
     : '';
   const trend = trendBody ? `
     <article class="card spend-trend">
-      <h3 class="card-title">Month by month</h3>
-      <p class="card-subtitle">${esc(isExpense ? 'Total spent each month' : 'Total received each month')}</p>
+      <h3 class="card-title">${esc(filtered ? `${filtered.name} month by month` : 'Month by month')}</h3>
+      <p class="card-subtitle">${esc(averagePence
+    ? `${filtered ? 'Spent on it' : (isExpense ? 'Total spent' : 'Total received')} each month, ${formatMoney(averagePence)} on average over ${settled.length === 1 ? 'one full month' : `${settled.length} full months`}`
+    : (isExpense ? 'Total spent each month' : 'Total received each month'))}</p>
       <div style="margin-top:12px">${trendBody}</div>
     </article>` : '';
 
@@ -869,7 +977,8 @@ function renderSpending() {
     if (!groups.has(row.tx.date)) groups.set(row.tx.date, []);
     groups.get(row.tx.date).push(row);
   }
-  const filterName = ui.filter ? (spendCategoryById(ui.filter) || { name: 'Other' }).name : '';
+  const filterName = ui.filter === NO_CATEGORY ? 'Not in a category'
+    : ui.filter ? (spendCategoryById(ui.filter) || { name: 'Other' }).name : '';
   // The account is only worth naming when the money came from more than one.
   const showAccount = new Set(entries.map((r) => r.tx.accountId)).size > 1;
   const list = entries.length ? `
@@ -889,9 +998,12 @@ function renderSpending() {
         <section class="card spend-hero" aria-label="${esc(`${isExpense ? 'Spending' : 'Income'}, ${range.label}`)}">
           ${periodBar}
           ${lead}
+          ${heroCompare}
           ${!isCurrent ? `<p class="spend-back"><button type="button" class="button is-quiet is-small" data-action="spend-today">Back to this ${PERIOD_NOUN[ui.period]}</button></p>` : ''}
         </section>
         ${categoryList}
+        ${looseRow}
+        ${compareCard}
       </div>
       <div class="spend-side">
         ${list}
@@ -1104,7 +1216,7 @@ function categoriesSheet() {
       <button type="button" class="list-row" data-action="edit-category" data-arg="${esc(c.id)}">
         ${spendTile(c, 'small')}
         <span class="row-main"><span class="row-title">${esc(c.name)}</span>
-          <span class="row-sub">${esc(S.isFixedCategory(c.id) ? 'Catches anything without a category of its own' : `${(c.slot >= 0 ? S.SLOT_NAMES[c.slot] : 'Grey')}`)}</span></span>
+          <span class="row-sub">${esc(c.id === S.CASH_ID ? 'Cash taken out of an account, counted as spent' : S.isFixedCategory(c.id) ? 'Catches anything without a category of its own' : `${(c.slot >= 0 ? S.SLOT_NAMES[c.slot] : 'Grey')}`)}</span></span>
         <span class="row-end">${icon.chevron}</span>
       </button>`).join('')}
     </div>`;

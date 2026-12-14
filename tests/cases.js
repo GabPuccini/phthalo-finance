@@ -1791,13 +1791,17 @@ function spendState(entries) {
   return makeState([account('acc_cur', 'Current account', 'balance', 'Cash'), account('acc_sav', 'Savings', 'balance', 'Cash')], entries);
 }
 
-test('a new state comes with the default categories, both Others included', () => {
+test('a new state comes with the default categories, cash withdrawals and both Others included', () => {
   const state = makeState([], []);
   const ids = state.spendCategories.map((c) => c.id);
-  assert.ok(ids.includes(S.OTHER_EXPENSE_ID) && ids.includes(S.OTHER_INCOME_ID));
-  assert.equal(state.spendCategories.filter((c) => c.kind === 'expense' && c.slot >= 0).length, 8);
-  // Every palette slot is used exactly once among the default expense categories.
-  assert.deepEqual(state.spendCategories.filter((c) => c.kind === 'expense' && c.slot >= 0).map((c) => c.slot).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(ids.includes(S.OTHER_EXPENSE_ID) && ids.includes(S.OTHER_INCOME_ID) && ids.includes(S.CASH_ID));
+  // The expense colours run in the palette's checked order, so ring neighbours stay distinct;
+  // cash withdrawals shares blue but sits after Bills, away from Groceries even where the ring wraps.
+  const expense = state.spendCategories.filter((c) => c.kind === 'expense');
+  assert.deepEqual(expense.map((c) => c.slot), [0, 1, 2, 3, 0, 4, 5, 6, 7, -1]);
+  assert.deepEqual(expense.slice(3, 5).map((c) => c.id), ['sc_bills', S.CASH_ID]);
+  assert.equal(expense.at(-1).id, S.OTHER_EXPENSE_ID);
+  assert.ok(S.isFixedCategory(S.CASH_ID));
 });
 
 test('saved categories are cleaned, and a missing Other is put back', () => {
@@ -1808,7 +1812,7 @@ test('saved categories are cleaned, and a missing Other is put back', () => {
     { id: 'c', name: 'Odd', kind: 'something', icon: 'nope', slot: 42 },
     null
   ]);
-  assert.deepEqual(cleaned.map((c) => c.id), ['a', 'c', S.OTHER_EXPENSE_ID, S.OTHER_INCOME_ID]);
+  assert.deepEqual(cleaned.map((c) => c.id), ['a', 'c', S.CASH_ID, S.OTHER_EXPENSE_ID, S.OTHER_INCOME_ID]);
   assert.equal(cleaned[0].name, 'Coffee');
   assert.deepEqual([cleaned[1].kind, cleaned[1].icon, cleaned[1].slot], ['expense', 'dots', -1]);
 });
@@ -1913,4 +1917,111 @@ test('the demo data includes categorised spending and income', async () => {
   const sum = S.spendingSummary(state, { kind: 'expense', start: r.start, end: r.end });
   assert.ok(sum.rows.length >= 6, `only ${sum.rows.length} categories`);
   assert.ok(S.spendingSummary(state, { kind: 'income', start: r.start, end: r.end }).totalPence > 0);
+});
+
+test('a saved list from the first release gains cash withdrawals after Bills, and its colours move once', () => {
+  const first = [
+    { id: 'sc_groceries', name: 'Groceries', kind: 'expense', icon: 'basket', slot: 3 },
+    { id: 'sc_bills', name: 'Bills', kind: 'expense', icon: 'bolt', slot: 0 },
+    { id: 'mine', name: 'Coffee', kind: 'expense', icon: 'coffee', slot: 5 },
+    { id: S.OTHER_EXPENSE_ID, name: 'Other', kind: 'expense', icon: 'dots', slot: -1 },
+    { id: S.OTHER_INCOME_ID, name: 'Other income', kind: 'income', icon: 'dots', slot: -1 }
+  ];
+  const once = L.normaliseSpendCategories(first);
+  assert.deepEqual(once.map((c) => c.id), ['sc_groceries', 'sc_bills', S.CASH_ID, 'mine', S.OTHER_EXPENSE_ID, S.OTHER_INCOME_ID]);
+  assert.deepEqual(once.slice(0, 4).map((c) => c.slot), [0, 3, 0, 5]);
+  // Running it again changes nothing.
+  assert.deepEqual(L.normaliseSpendCategories(once), once);
+  // A colour the owner picked is left alone.
+  const chosen = L.normaliseSpendCategories([{ ...first[0], slot: 3 }, { ...first[1], slot: 6 }]);
+  assert.deepEqual(chosen.slice(0, 2).map((c) => c.slot), [3, 6]);
+});
+
+test('cash taken out counts as spending under Cash withdrawals', () => {
+  const state = spendState([
+    tx('acc_cur', '2026-08-05', 'out', 40, { spendCategoryId: S.CASH_ID }),
+    tx('acc_cur', '2026-08-09', 'out', 12.5, { spendCategoryId: 'sc_groceries' })
+  ]);
+  const sum = S.spendingSummary(state, { kind: 'expense', start: '2026-08-01', end: '2026-08-31' });
+  assert.equal(sum.totalPence, 5250);
+  assert.deepEqual(sum.rows.map((r) => [r.category.id, r.pence]), [[S.CASH_ID, 4000], ['sc_groceries', 1250]]);
+});
+
+test('money out of an everyday account with no category is listed but not counted', () => {
+  const state = spendState([
+    tx('acc_cur', '2026-08-02', 'out', 10, { spendCategoryId: 'sc_fun' }),
+    tx('acc_cur', '2026-08-06', 'out', 200, { note: 'To savings' }),
+    tx('acc_cur', '2026-08-07', 'out', 30, { note: 'Cash machine' }),
+    tx('acc_cur', '2026-08-08', 'in', 50),
+    tx('acc_cur', '2026-07-20', 'out', 70),
+    tx('acc_sav', '2026-08-06', 'out', 15)
+  ]);
+  const loose = S.uncategorisedOut(state, { start: '2026-08-01', end: '2026-08-31' });
+  assert.deepEqual(loose.map((t) => t.note), ['Cash machine', 'To savings']);
+  assert.ok(!S.everydayAccountIds(state).has('acc_sav'));
+  const sum = S.spendingSummary(state, { kind: 'expense', start: '2026-08-01', end: '2026-08-31' });
+  assert.equal(sum.totalPence, 1000);
+  // An account becomes an everyday one once it has a categorised entry.
+  const later = spendState([tx('acc_sav', '2026-08-01', 'out', 5, { spendCategoryId: 'sc_fun' }), tx('acc_sav', '2026-08-06', 'out', 15)]);
+  assert.equal(S.uncategorisedOut(later, { start: '2026-08-01', end: '2026-08-31' }).length, 1);
+});
+
+test('a month in progress is compared like for like with the same days of earlier months', () => {
+  const entries = [];
+  // June and July: £100 of groceries on the 5th and £300 on the 25th; nothing earlier.
+  for (const m of ['06', '07']) {
+    entries.push(tx('acc_cur', `2026-${m}-05`, 'out', 100, { spendCategoryId: 'sc_groceries' }));
+    entries.push(tx('acc_cur', `2026-${m}-25`, 'out', 300, { spendCategoryId: 'sc_groceries' }));
+  }
+  entries.push(tx('acc_cur', '2026-07-10', 'out', 60, { spendCategoryId: 'sc_fun' }));
+  // August so far: £130 of groceries by the 20th.
+  entries.push(tx('acc_cur', '2026-08-04', 'out', 130, { spendCategoryId: 'sc_groceries' }));
+  const state = spendState(entries);
+  const t = S.categoryTrends(state, { kind: 'expense', anchor: '2026-08-20', today: '2026-08-20' });
+  assert.equal(t.partial, true);
+  assert.equal(t.throughDay, 20);
+  // Only June and July count: the months before the first entry do not drag the average down.
+  assert.equal(t.compared, 2);
+  assert.deepEqual(t.months, ['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08']);
+  const groceries = t.rows.find((r) => r.category.id === 'sc_groceries');
+  // By the 20th, June and July each had £100, so the usual is £100, not the £400 of a whole month.
+  assert.deepEqual([groceries.pence, groceries.usual, groceries.change], [13000, 10000, 3000]);
+  assert.deepEqual(groceries.series, [0, 0, 0, 40000, 40000, 13000]);
+  assert.equal(S.changeVerdict(groceries.change, groceries.usual), 'more');
+  const fun = t.rows.find((r) => r.category.id === 'sc_fun');
+  assert.deepEqual([fun.pence, fun.usual], [0, 3000]);
+  assert.equal(S.changeVerdict(fun.change, fun.usual), 'less');
+  assert.deepEqual([t.total.pence, t.total.usual], [13000, 13000]);
+
+  // A finished month is compared with whole months.
+  const july = S.categoryTrends(state, { kind: 'expense', anchor: '2026-07-31', today: '2026-08-20' });
+  assert.equal(july.partial, false);
+  assert.equal(july.compared, 1);
+  assert.deepEqual([july.total.pence, july.total.usual], [46000, 40000]);
+  // The first month tracked has nothing to compare with.
+  const june = S.categoryTrends(state, { kind: 'expense', anchor: '2026-06-15', today: '2026-08-20' });
+  assert.equal(june.compared, 0);
+  assert.equal(june.rows[0].usual, null);
+  assert.equal(S.changeVerdict(june.rows[0].change, june.rows[0].usual), 'none');
+});
+
+test('a small change from the usual reads as about the same', () => {
+  assert.equal(S.changeVerdict(400, 2000), 'same');
+  assert.equal(S.changeVerdict(-900, 10000), 'same');
+  assert.equal(S.changeVerdict(1100, 10000), 'more');
+  assert.equal(S.changeVerdict(-600, 2000), 'less');
+  assert.equal(S.changeVerdict(null, null), 'none');
+});
+
+test('one category month by month, refunds netted', () => {
+  const state = spendState([
+    tx('acc_cur', '2026-07-03', 'out', 50, { spendCategoryId: 'sc_eating' }),
+    tx('acc_cur', '2026-08-03', 'out', 20, { spendCategoryId: 'sc_eating' }),
+    tx('acc_cur', '2026-08-04', 'in', 5, { spendCategoryId: 'sc_eating' }),
+    tx('acc_cur', '2026-08-04', 'out', 99, { spendCategoryId: 'sc_fun' })
+  ]);
+  assert.deepEqual(S.categoryMonthly(state, { categoryId: 'sc_eating', anchor: '2026-08-26', months: 3 }),
+    [{ month: '2026-06', pence: 0 }, { month: '2026-07', pence: 5000 }, { month: '2026-08', pence: 1500 }]);
+  assert.equal(S.firstSpendMonth(state, 'expense'), '2026-07');
+  assert.equal(S.firstSpendMonth(state, 'income'), null);
 });

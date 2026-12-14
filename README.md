@@ -130,8 +130,9 @@ files are plain JSON and importing one restores everything exactly.
   manner of a spending diary. Switch between Expenses and Income, choose Day, Week,
   Month or Year, and step back through earlier periods with the arrows. A ring shows the
   split by category with the total in the middle, and the list beneath gives each
-  category's amount and share; tap one to show only its entries. The entries sit below,
-  grouped by date, then a column chart of the last six months with a table view. The
+  category's amount and share; tap one to show only its entries. A card then sets each
+  category against your usual, and the entries sit below, grouped by date, then a column
+  chart of the last six months with a table view. The
   add button opens a short form: amount, a category picked from a grid of tiles, the
   account it was paid from, the date and an optional note. Tick Refund to record money
   coming back in a spending category.
@@ -156,14 +157,43 @@ category, so it moves your balance and net worth exactly like any other entry an
 edited from Activity or the account's own records. Income works the same way as a
 deposit. Any entry can be given a category afterwards from its edit form.
 
-There are nine expense categories and four income ones to start with. Add, rename,
+There are ten expense categories and four income ones to start with. Add, rename,
 recolour or delete them under Settings, Spending categories, or with New at the end of
 the grid while adding an entry. Each has an icon and one of eight colours chosen for
 colour blind readers, plus a grey kept for Other. Deleting a category moves its entries
-to Other rather than losing them, and Other itself cannot be deleted. The categories
+to Other rather than losing them. Other and Cash withdrawals cannot be deleted. The categories
 are saved with everything else, so they travel in every backup, and the CSV export has a
 Spending category column. Home shows what you have spent so far this month and where
 most of it went.
+
+### Cash, and money with no category
+
+Taking cash out of the current account is spending as far as the account can tell, so
+file it under **Cash withdrawals** and it counts in the total and the ring like any
+other expense. If you also keep a separate cash account and record what you spend from
+it, file the withdrawal as an ordinary entry instead, so the same money is not counted
+twice.
+
+Anything else that leaves the current account without a category, a transfer to your
+savings for example, appears under the category list as **Not in a category** with its
+total. It is not added to spending, because moving money to your own savings is not
+spending it, but it is never hidden either: tap the row to see the entries and tap one to
+give it a category.
+
+### Your spending habits
+
+The **against your usual** card compares the month on screen with your own history, one
+category per row. Your usual is the average of up to six earlier months, counting only
+months since you started recording spending, so the empty months before then do not
+make it look low. While a month is still running the comparison is like for like: on
+the 14th, this month so far is set against the first 14 days of each earlier month, not
+against whole months. Each row shows this month, your usual, how far above or below it
+you are, and a small chart of the last six months. A change of under a tenth, or under
+£5, reads as usual. Show the numbers gives every category's six months in a table.
+
+The ring carries one line with the same comparison for the whole month. Tap any
+category, in the list or in the card, and the month by month chart below becomes that
+category's own history, with a dashed line at its average.
 
 ## The plan
 

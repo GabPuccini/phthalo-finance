@@ -13,21 +13,21 @@ Environment: Node v22.22.0 on Linux, Chromium driven by Playwright 1.63, viewpor
 ```
 $ node --test
 
-# tests 129
+# tests 135
 # suites 0
-# pass 129
+# pass 135
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 5221.276927
+# duration_ms 5163.096027
 ```
 
 Nothing needs installing to run this. Most of the five seconds is one test that genuinely
 waits out the five second price lookup timeout.
 
-126 of the 129 live in `tests/cases.js` and also run in the browser: opening `tests.html`
-reports **All 126 tests passed** with a clean console. The other three need the file
+132 of the 135 live in `tests/cases.js` and also run in the browser: opening `tests.html`
+reports **All 132 tests passed** with a clean console. The other three need the file
 system, so they run under Node only:
 
 * `styles.css` carries exactly the colours in `src/logic.js`, which are the measured ones.
@@ -54,7 +54,7 @@ system, so they run under Node only:
 | Palette | every text colour on every background in both themes, text box outlines, button labels, chart marks, category badges, the fixed allocation order |
 | The plan engine | months and tax years; the mortgage formula (£153,000 at 5% over 30 years is £821.34); a loan clearing on the same payment count as the payoff projection, at £188 in February 2032 and at £247 nearly two years sooner; the Lifetime ISA bonus, its £4,000 limit and the April reset; a full pot passing money on; a cleared debt passing its payment on; the purchase with the Lifetime ISA to the price, a top up from the pot, and costs the pots cannot cover coming out of savings, with net worth falling by exactly the costs; the house plan's own figures |
 | The plan against real money | ahead, behind and on plan on a hand worked day; a forecast from balances exactly on plan reproducing the plan before and after the purchase and the loan; a loan account with nothing recorded not read as paid off; a debt recorded at zero passing its payment on; the Lifetime ISA allowance already used this tax year; the chart's three lines joining up |
-| Spending | the default categories and their fixed colours; cleaning duplicates, blanks and a missing Other; an older backup gaining the defaults; a category saved in the canonical field order and refused on import when it points nowhere; period totals with refunds netted off and a category never below zero; a deleted category falling back to Other; day, week (Monday first, across a new year) and month ranges; six monthly totals; which accounts can be spent from; the CSV column; the demo's itemised spending |
+| Spending | the default categories and their fixed colours; cleaning duplicates, blanks and a missing Other; an older backup gaining the defaults; a category saved in the canonical field order and refused on import when it points nowhere; period totals with refunds netted off and a category never below zero; a deleted category falling back to Other; day, week (Monday first, across a new year) and month ranges; six monthly totals; which accounts can be spent from; the CSV column; the demo's itemised spending; cash withdrawals counted as spending and kept in every list; money out with no category listed but not counted, and only on everyday accounts; a month in progress compared with the same days of earlier months, a finished month with whole months, and months before the first entry left out of the usual; the threshold for "as usual"; one category's months with refunds netted; the first release's colours moved once and never again |
 | The plan's shape | cleaning is idempotent and leaves no reference to a missing line or account; a version 1 save gains an empty plan and keeps one a newer tab wrote; export and import byte for byte with a plan; a broken plan refused on import; deleting an account unlinks it |
 
 ## Browser testing
@@ -62,7 +62,7 @@ system, so they run under Node only:
 ```
 $ node tools/browser-smoke.mjs
 
-175 of 175 checks passed
+188 of 188 checks passed
 ```
 
 The site is served from the **parent** directory, so every page loads from
@@ -159,8 +159,16 @@ Step H of the browser run starts from the default accounts and checks:
 * an expense can be deleted from its sheet;
 * every control on Spending and its sheets is at least 44 by 44, with no sideways scroll
   and no dashes or hyphenated words;
+* a £25 plain withdrawal from the current account shows under Not in a category without
+  changing the spending total, lists itself when tapped, and once filed as Cash
+  withdrawals counts as spending; Cash withdrawals is offered in the form and cannot be
+  deleted;
 * with the demo data the Spending tab fills, and Activity shows the 80 most recent
   entries, more on request, and a search reaches entries not yet drawn;
+* each category is set against its usual, like for like up to today's date, with a small
+  chart of six months per row and one line against the usual under the ring; choosing
+  Groceries turns the monthly chart into Groceries alone with its dashed average; the
+  table of every month opens without any sideways scroll; the year view still works;
 * the console stays clean throughout.
 
 ## Upgrading the copy already on your phone
@@ -255,7 +263,19 @@ Each screen was photographed at 375px and 1280px in both themes and looked at cr
    drops beneath the text.
 6. **Activity was over 28,000 pixels tall** with the demo data. It now shows 80 entries at
    a time.
-7. **Six tabs did not fit along the bottom of a phone.** Settings moved to a gear in the
+7. **Yellow sat beside orange in the ring.** Groceries and Eating out are the first two
+   categories, and running the ring's order through the validator showed those two
+   measuring 9.8 apart with full colour vision, under the floor of 15. The default
+   colours now follow the palette's checked order, and a save still wearing the first
+   colours has Groceries and Bills swapped once.
+8. **Where Cash withdrawals could go.** A ninth expense category has to share a colour.
+   Before Other it put two blues side by side whenever nothing was filed under Other and
+   the ring wrapped round to Groceries. Every position and colour was put through the
+   validator, wrap included, in both themes; after Bills, in blue, passes.
+9. **The comparison rows were cramped at 375px,** cutting names to "Grocer". The small
+   charts now sit under the words, and the table of every month scrolls inside its card
+   rather than widening the page.
+10. **Six tabs did not fit along the bottom of a phone.** Settings moved to a gear in the
    header there and stays in the rail on a computer.
 
 ## Measurements behind the colours
@@ -279,7 +299,10 @@ for the first version, where nine accounts could not sit 15 lightness points apa
   is the floor), in both themes. No set of five hues passes when any two may touch, so the
   category colours appear only where their order is fixed.
 * **Spending categories.** Eight hues from the same validated palette plus a grey for
-  Other, each category keeping its colour whatever its rank. Against the dark card every
+  Other, each category keeping its colour whatever its rank. In the default order the
+  ring passes in both themes, including where it wraps round, with one warning: Home's
+  red beside Other's grey measures 7.6 under simulated protanopia, inside the band that
+  is allowed with a second cue, which the 2px gaps and labelled list provide. Against the dark card every
   one passes; against white four sit below 3 to 1, relieved by the labelled category list
   beside the ring and the table view under the monthly chart.
 * **Light mode relief.** Three category colours sit below 3 to 1 against white. The
@@ -306,7 +329,7 @@ for the first version, where nine accounts could not sit 15 lightness points apa
 ## Running the tests yourself
 
 ```sh
-node --test                      # 129 checks, nothing to install
+node --test                      # 135 checks, nothing to install
 python3 -m http.server 8000      # then open http://localhost:8000/tests.html
 ```
 

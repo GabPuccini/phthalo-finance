@@ -208,6 +208,7 @@ export function demoState(todayISO) {
     for (const day of [7, 21]) spent += spend(day, 2400 + Math.round(spendRandom() * 3200), 'sc_eating', day === 7 ? 'Dinner out' : 'Lunch');
     spent += spend(9, 6000 + Math.round(spendRandom() * 2500), 'sc_transport', 'Train pass');
     spent += spend(14, 1500 + Math.round(spendRandom() * 4000), 'sc_fun', 'Cinema');
+    spent += spend(12, 2000 * (2 + Math.floor(spendRandom() * 3)), 'sc_cash', 'Cash machine');
     if (spendRandom() > 0.45) spent += spend(16, 2000 + Math.round(spendRandom() * 9000), 'sc_shopping', 'Clothes');
     if (spendRandom() > 0.7) spent += spend(19, 900 + Math.round(spendRandom() * 2500), 'sc_health', 'Pharmacy');
     if (living > spent) spend(28, living - spent, 'sc_other', 'Everything else');

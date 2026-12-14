@@ -1387,19 +1387,29 @@ export const SLOT_NAMES = ['Blue', 'Orange', 'Teal', 'Yellow', 'Pink', 'Green', 
 
 export const OTHER_EXPENSE_ID = 'sc_other';
 export const OTHER_INCOME_ID = 'sc_other_income';
+export const CASH_ID = 'sc_cash';
 
 /** Glyph keys a category can wear; the drawings live in icons.js. */
 export const SPEND_ICONS = [
   'basket', 'food', 'coffee', 'bus', 'car', 'plane', 'bolt', 'home', 'phone', 'repeat',
   'bag', 'shirt', 'heart', 'dumbbell', 'ticket', 'film', 'book', 'paw', 'gift',
-  'briefcase', 'coins', 'trend', 'dots'
+  'briefcase', 'coins', 'trend', 'cash', 'dots'
 ];
 
+/*
+ * The expense colours run in the palette's own order, 0 to 7, which is the
+ * order the colour blindness check passed in, so the ring's neighbours stay
+ * distinct. Cash withdrawals is a ninth category and shares blue with
+ * Groceries. It sits after Bills, the one place where the whole ring still
+ * passes in both themes, including where it wraps round from Home or Other
+ * back to Groceries, and its banknote icon tells the two apart in every list.
+ */
 export const DEFAULT_SPEND_CATEGORIES = [
-  { id: 'sc_groceries', name: 'Groceries', kind: 'expense', icon: 'basket', slot: 3 },
+  { id: 'sc_groceries', name: 'Groceries', kind: 'expense', icon: 'basket', slot: 0 },
   { id: 'sc_eating', name: 'Eating out', kind: 'expense', icon: 'food', slot: 1 },
   { id: 'sc_transport', name: 'Transport', kind: 'expense', icon: 'bus', slot: 2 },
-  { id: 'sc_bills', name: 'Bills', kind: 'expense', icon: 'bolt', slot: 0 },
+  { id: 'sc_bills', name: 'Bills', kind: 'expense', icon: 'bolt', slot: 3 },
+  { id: CASH_ID, name: 'Cash withdrawals', kind: 'expense', icon: 'cash', slot: 0 },
   { id: 'sc_shopping', name: 'Shopping', kind: 'expense', icon: 'bag', slot: 4 },
   { id: 'sc_health', name: 'Health', kind: 'expense', icon: 'heart', slot: 5 },
   { id: 'sc_fun', name: 'Fun', kind: 'expense', icon: 'ticket', slot: 6 },
@@ -1411,9 +1421,13 @@ export const DEFAULT_SPEND_CATEGORIES = [
   { id: OTHER_INCOME_ID, name: 'Other income', kind: 'income', icon: 'dots', slot: NEUTRAL_SLOT }
 ];
 
-/** The two Other categories catch everything, so they can be renamed but never deleted. */
+/**
+ * The two Other categories catch everything, and cash taken out of an
+ * account always needs somewhere to count, so these three can be renamed
+ * or recoloured but never deleted.
+ */
 export function isFixedCategory(id) {
-  return id === OTHER_EXPENSE_ID || id === OTHER_INCOME_ID;
+  return id === OTHER_EXPENSE_ID || id === OTHER_INCOME_ID || id === CASH_ID;
 }
 
 export function defaultSpendCategories() {
@@ -1438,9 +1452,26 @@ export function normaliseSpendCategories(list) {
       slot: Number.isInteger(c.slot) && c.slot >= NEUTRAL_SLOT && c.slot < SPEND_SLOTS ? c.slot : NEUTRAL_SLOT
     });
   }
+  // The first release gave Groceries yellow and Bills blue, which put yellow
+  // beside orange in the ring. A list still wearing both of those colours is
+  // moved to the checked order once; any colour the owner chose is left alone.
+  const groceries = out.find((c) => c.id === 'sc_groceries');
+  const bills = out.find((c) => c.id === 'sc_bills');
+  if (groceries && bills && groceries.slot === 3 && bills.slot === 0) {
+    groceries.slot = 0;
+    bills.slot = 3;
+  }
   for (const fixed of DEFAULT_SPEND_CATEGORIES.filter((c) => isFixedCategory(c.id))) {
     const existing = out.find((c) => c.id === fixed.id);
-    if (existing) existing.kind = fixed.kind;
+    if (existing) { existing.kind = fixed.kind; continue; }
+    // Cash withdrawals arrived after the first release; it joins after Bills,
+    // or just before Other when Bills has been deleted.
+    let at = -1;
+    if (fixed.id === CASH_ID) {
+      const after = out.findIndex((c) => c.id === 'sc_bills');
+      at = after >= 0 ? after + 1 : out.findIndex((c) => c.id === OTHER_EXPENSE_ID);
+    }
+    if (at >= 0) out.splice(at, 0, { ...fixed });
     else out.push({ ...fixed });
   }
   return out;

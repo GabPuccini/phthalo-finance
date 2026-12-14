@@ -643,12 +643,12 @@ export function goalsVisual({ state, today, width }) {
   return { title: goalsTitle(progressRows), body };
 }
 
-export function columnChart({ rows, width, label, series }) {
+export function columnChart({ rows, width, label, series, reference = null }) {
   // series: [{ key, colour, name }] read from each row by key.
   const height = 200;
   const padBottom = 30;
   const padTop = 12;
-  const values = rows.flatMap((r) => series.map((s) => r[s.key]));
+  const values = rows.flatMap((r) => series.map((s) => r[s.key])).concat(reference ? [reference.value] : []);
   const min = Math.min(0, ...values);
   const max = Math.max(1, ...values);
   // Column axes always include zero.
@@ -691,7 +691,35 @@ export function columnChart({ rows, width, label, series }) {
     return `<text class="axis-label" x="${(padLeft + i * slot + slot / 2).toFixed(1)}" y="${height - 8}" text-anchor="middle">${esc(monthName(row.month).short)}</text>`;
   }).join('');
 
-  return `${svgOpen(width, height, label)}${grid}${marks}${labels}</svg>`;
+  // An optional dashed reference, such as an average, drawn over the columns
+  // with its label above the line at the right, on a surface halo.
+  let ref = '';
+  if (reference && reference.value > 0) {
+    const ry = y(reference.value).toFixed(1);
+    ref = `<line class="ref-line" x1="${padLeft}" x2="${width}" y1="${ry}" y2="${ry}"/>
+      <text class="axis-label ref-label" x="${width - 2}" y="${(Number(ry) - 6).toFixed(1)}" text-anchor="end">${esc(reference.label)}</text>`;
+  }
+
+  return `${svgOpen(width, height, label)}${grid}${marks}${ref}${labels}</svg>`;
+}
+
+/**
+ * A tiny column sparkline for a list row: one bar per month in the
+ * category's own colour, the latest month solid and the earlier ones
+ * lighter. Decorative: the row's text and the table view carry the values.
+ */
+export function sparkBars(values, colour, { width = 64, height = 22 } = {}) {
+  const n = values.length || 1;
+  const gap = 3;
+  const barW = Math.max(3, (width - gap * (n - 1)) / n);
+  const max = Math.max(1, ...values);
+  const bars = values.map((v, i) => {
+    const h = v > 0 ? Math.max(2, (v / max) * height) : 0;
+    const x = i * (barW + gap);
+    if (!h) return `<rect class="spark-empty" x="${x.toFixed(1)}" y="${height - 1.5}" width="${barW.toFixed(1)}" height="1.5" rx="0.75"/>`;
+    return `<path d="${vBarPath(x, height - h, barW, h, 'up')}" fill="${colour}"${i === n - 1 ? '' : ' fill-opacity="0.45"'}/>`;
+  }).join('');
+  return `<svg class="spark" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true" focusable="false">${bars}</svg>`;
 }
 
 export function contributionsVisual({ state, today, width }) {

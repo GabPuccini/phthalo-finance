@@ -873,6 +873,7 @@ await step('G', 'The long term plan, against real accounts', async () => {
 });
 
 await step('H', 'Spending: expenses, refunds, income and categories', async () => {
+  const S_CASH = 'sc_cash';
   const spendTotal = () => page.locator('#view-spending .donut-value').innerText();
   const balance = (id) => page.evaluate(async (accountId) => {
     const L = await import('./src/logic.js');
@@ -991,7 +992,36 @@ await step('H', 'Spending: expenses, refunds, income and categories', async () =
   await page.selectOption('#tx-spend', 'sc_transport');
   await act('form[data-form="transaction"] button[type="submit"]');
   record('and the entry counts as spending', (await state()).transactions.at(-1).spendCategoryId === 'sc_transport');
+
+  // A cash machine visit recorded as a plain withdrawal, with no category.
+  await act('#view-account [data-action="new-tx"][data-dir="out"]');
+  await page.fill('#tx-amount', '25');
+  await page.fill('#tx-note', 'Cash machine');
+  await act('form[data-form="transaction"] button[type="submit"]');
   await act('#view-account [data-action="back"]');
+  await tab('spending');
+  const spentBefore = await spendTotal();
+  const loose = page.locator('#view-spending .spend-loose .list-row');
+  record('money out with no category is shown but not counted as spending',
+    (await loose.count()) === 1 && /£25\.00/.test(await loose.innerText()) && /Not in a category/.test(await loose.innerText()), spentBefore);
+  await loose.click();
+  await pause();
+  const looseEntries = await page.locator('#view-spending .spend-entries .list-row').allInnerTexts();
+  record('tapping it lists that money', looseEntries.length === 1 && /Cash machine/.test(looseEntries[0]), looseEntries.join(' | '));
+  await page.locator('#view-spending .spend-entries .list-row').first().click();
+  await pause();
+  await page.selectOption('#tx-spend', S_CASH);
+  await act('form[data-form="transaction"] button[type="submit"]');
+  const filed = (await state()).transactions.find((t) => t.note === 'Cash machine');
+  const cashRow = page.locator('#view-spending .spend-cat-row').filter({ hasText: 'Cash withdrawals' });
+  record('filed as a cash withdrawal it counts as spending', filed.spendCategoryId === S_CASH
+    && (await loose.count()) === 0 && (await cashRow.count()) === 1 && /£25\.00/.test(await cashRow.innerText()));
+  record('the spending form offers Cash withdrawals', await (async () => {
+    await act('#fab');
+    const there = await page.locator(`#sheet .cat-choice:has(input[value="${S_CASH}"])`).isVisible();
+    await act('#sheet [data-action="close-sheet"]');
+    return there;
+  })());
 
   // Deleting a category moves its entries to Other.
   await tab('spending');
@@ -1004,6 +1034,9 @@ await step('H', 'Spending: expenses, refunds, income and categories', async () =
     && after.transactions.some((t) => t.spendCategoryId === 'sc_other'));
   record('Other cannot be deleted', await page.evaluate(() => { const b = document.querySelector('#sheet [data-action="edit-category"][data-arg="sc_other"]'); return Boolean(b); })
     && (await (async () => { await act('#sheet [data-action="edit-category"][data-arg="sc_other"]'); return (await page.locator('#sheet [data-action="delete-category"]').count()) === 0; })()));
+  await act('#sheet [data-action="manage-categories"]');
+  await act(`#sheet [data-action="edit-category"][data-arg="${S_CASH}"]`);
+  record('Cash withdrawals cannot be deleted either', (await page.locator('#sheet [data-action="delete-category"]').count()) === 0);
   await act('#sheet [data-action="manage-categories"]');
   await act('#sheet [data-action="close-sheet"]');
 
@@ -1067,6 +1100,28 @@ await step('H', 'Spending: expenses, refunds, income and categories', async () =
   await page.fill('#activity-search', '');
   await tab('spending');
   record('the demo fills the Spending tab', (await page.locator('#view-spending .spend-cat-row').count()) >= 4);
+
+  // Spending habits: each category against the usual, and its own history.
+  const habits = page.locator('#view-spending .spend-habits .habit-row');
+  record('each category is compared with its usual', (await habits.count()) >= 5
+    && /against your usual/.test(await page.locator('#view-spending .spend-habits .card-title').innerText())
+    && /Usual £/.test(await habits.first().innerText()));
+  record('the month so far is compared like for like', /up to the \d+(st|nd|rd|th)/.test(await page.locator('#view-spending .spend-habits .card-subtitle').innerText()));
+  record('the ring carries one line against the usual', (await page.locator('#view-spending .spend-compare .delta-chip').count()) === 1);
+  record('every category row draws its last six months', (await page.locator('#view-spending .habit-row .spark').count()) === (await habits.count()));
+  await habits.filter({ hasText: 'Groceries' }).click();
+  await pause();
+  record('choosing a category turns the monthly chart into its own history',
+    (await page.locator('#view-spending .spend-trend .card-title').innerText()) === 'Groceries month by month'
+      && (await page.locator('#view-spending .spend-trend .ref-line').count()) === 1
+      && /on average/.test(await page.locator('#view-spending .spend-trend .card-subtitle').innerText()));
+  await page.locator('#view-spending .spend-habits summary').click();
+  const head = await page.locator('#view-spending .spend-habits .data-table th').allInnerTexts();
+  record('the comparison has a table of every month', head.length === 8 && head[7] === 'Usual', head.join(','));
+  record('no sideways scroll with the comparison open', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await act('#view-spending [data-action="spend-period"][data-arg="year"]');
+  record('the year view keeps working with a category chosen', /Groceries/.test(await page.locator('#view-spending .spend-trend .card-title').innerText()));
+  await act('#view-spending [data-action="spend-period"][data-arg="month"]');
   await tab('home');
 });
 

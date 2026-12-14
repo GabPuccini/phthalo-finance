@@ -20,13 +20,13 @@
  */
 
 import {
-  DEFAULT_SPEND_CATEGORIES, NEUTRAL_SLOT, OTHER_EXPENSE_ID, OTHER_INCOME_ID, SLOT_NAMES, SPEND_ICONS,
+  CASH_ID, DEFAULT_SPEND_CATEGORIES, NEUTRAL_SLOT, OTHER_EXPENSE_ID, OTHER_INCOME_ID, SLOT_NAMES, SPEND_ICONS,
   SPEND_KINDS, SPEND_SLOTS, addDays, daysInMonth, defaultSpendCategories, isFixedCategory, isValidISODate,
   normaliseSpendCategories, parseISODate, toISODate
 } from './logic.js';
 
 export {
-  DEFAULT_SPEND_CATEGORIES, NEUTRAL_SLOT, OTHER_EXPENSE_ID, OTHER_INCOME_ID, SLOT_NAMES, SPEND_ICONS,
+  CASH_ID, DEFAULT_SPEND_CATEGORIES, NEUTRAL_SLOT, OTHER_EXPENSE_ID, OTHER_INCOME_ID, SLOT_NAMES, SPEND_ICONS,
   SPEND_KINDS, SPEND_SLOTS, defaultSpendCategories, isFixedCategory, normaliseSpendCategories
 };
 
@@ -160,6 +160,169 @@ export function monthlySpending(state, { kind = 'expense', anchor, months = 6 })
     cursor = shiftPeriod('month', cursor, -1);
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Month by month, category by category                                */
+/* ------------------------------------------------------------------ */
+
+function monthKey(iso) { return iso.slice(0, 7); }
+
+/** The first month with any entry of this kind, as YYYY-MM, or null. */
+export function firstSpendMonth(state, kind) {
+  const cats = categoryMap(state);
+  let first = null;
+  for (const tx of state.transactions || []) {
+    if (!tx.spendCategoryId) continue;
+    const c = categoryOf(tx, cats);
+    if (!c || c.kind !== kind) continue;
+    if (!first || tx.date < first) first = tx.date;
+  }
+  return first ? monthKey(first) : null;
+}
+
+/** Totals by category id over two dates inclusive, refunds netted, never below zero. */
+function totalsById(state, kind, start, end) {
+  const map = new Map();
+  for (const row of spendingSummary(state, { kind, start, end }).rows) map.set(row.category.id, row.pence);
+  return map;
+}
+
+/**
+ * How each category's month compares with the owner's usual.
+ *
+ * The month is the one holding `anchor`. "Usual" is the average of up to
+ * `lookback` earlier months, counting only months since the first entry of
+ * this kind was recorded, so the months before the app was in use do not
+ * drag the average down. When the month is still running, the comparison
+ * is like for like: this month so far against the earlier months up to the
+ * same day, so the 14th is never judged against a whole month.
+ *
+ * Returns {
+ *   month, partial, throughDay, compared (how many earlier months),
+ *   months: [YYYY-MM, oldest first, ending with this month],
+ *   total: { pence, usual, change },
+ *   rows: [{ category, pence, usual, change, series: [pence per month] }]
+ * } with `usual` and `change` null when there is nothing to compare with.
+ */
+export function categoryTrends(state, { kind = 'expense', anchor, today, lookback = 6, months = 6 }) {
+  const range = periodRange('month', anchor);
+  const month = monthKey(range.start);
+  const partial = today >= range.start && today < range.end;
+  const throughDay = partial ? Number(today.slice(8, 10)) : null;
+  const end = partial ? today : range.end;
+  const now = totalsById(state, kind, range.start, end);
+
+  const first = firstSpendMonth(state, kind);
+  const earlier = [];
+  let cursor = anchor;
+  for (let i = 0; i < lookback; i += 1) {
+    cursor = shiftPeriod('month', cursor, -1);
+    const r = periodRange('month', cursor);
+    if (!first || monthKey(r.start) < first) break;
+    const [y, m] = r.start.split('-').map(Number);
+    const stop = partial ? toISODate(y, m, Math.min(throughDay, daysInMonth(y, m))) : r.end;
+    earlier.push(totalsById(state, kind, r.start, stop));
+  }
+
+  const series = [];
+  const labels = [];
+  cursor = anchor;
+  for (let i = 0; i < months; i += 1) {
+    const r = periodRange('month', cursor);
+    labels.unshift(monthKey(r.start));
+    series.unshift(totalsById(state, kind, r.start, i === 0 ? end : r.end));
+    cursor = shiftPeriod('month', cursor, -1);
+  }
+
+  const average = (id) => (earlier.length
+    ? Math.round(earlier.reduce((n, m) => n + (m.get(id) || 0), 0) / earlier.length)
+    : null);
+  const cats = (state.spendCategories || []).filter((c) => c.kind === kind);
+  // A deleted category's entries already count under Other in every total.
+  const rows = [];
+  for (const category of cats) {
+    const pence = now.get(category.id) || 0;
+    const usual = average(category.id);
+    const line = series.map((m) => m.get(category.id) || 0);
+    if (!pence && !usual && !line.some(Boolean)) continue;
+    rows.push({ category, pence, usual, change: usual === null ? null : pence - usual, series: line });
+  }
+  rows.sort((a, b) => b.pence - a.pence || (b.usual || 0) - (a.usual || 0) || a.category.name.localeCompare(b.category.name));
+
+  const sum = (m) => Array.from(m.values()).reduce((n, v) => n + v, 0);
+  const totalNow = sum(now);
+  const totalUsual = earlier.length ? Math.round(earlier.reduce((n, m) => n + sum(m), 0) / earlier.length) : null;
+  return {
+    month, partial, throughDay, compared: earlier.length, months: labels,
+    total: { pence: totalNow, usual: totalUsual, change: totalUsual === null ? null : totalNow - totalUsual },
+    rows
+  };
+}
+
+/**
+ * Whether a change from the usual is worth remarking on: within a tenth of
+ * the usual, or under £5, it reads as about the same.
+ */
+export function changeVerdict(change, usual) {
+  if (change === null || usual === null) return 'none';
+  if (Math.abs(change) < Math.max(500, Math.round(Math.abs(usual) * 0.1))) return 'same';
+  return change > 0 ? 'more' : 'less';
+}
+
+/** One category's total for each of the last few months up to the anchor's month. */
+export function categoryMonthly(state, { categoryId, anchor, months = 6 }) {
+  const cats = categoryMap(state);
+  const category = cats.get(categoryId);
+  if (!category) return [];
+  const out = [];
+  let cursor = anchor;
+  for (let i = 0; i < months; i += 1) {
+    const r = periodRange('month', cursor);
+    out.unshift({ month: monthKey(r.start), pence: totalsById(state, category.kind, r.start, r.end).get(categoryId) || 0 });
+    cursor = shiftPeriod('month', cursor, -1);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Money out with no category                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The accounts day to day spending comes out of: any balance account that
+ * already has a categorised entry, the one remembered in the expense form,
+ * and anything named like a current account.
+ */
+export function everydayAccountIds(state) {
+  const ids = new Set();
+  const accounts = (state.accounts || []).filter((a) => a.type === 'balance');
+  const balanceIds = new Set(accounts.map((a) => a.id));
+  for (const tx of state.transactions || []) {
+    if (tx.spendCategoryId && balanceIds.has(tx.accountId)) ids.add(tx.accountId);
+  }
+  const remembered = state.settings && state.settings.spendAccountId;
+  if (remembered && balanceIds.has(remembered)) ids.add(remembered);
+  for (const a of accounts) {
+    if (!a.archived && /current|everyday|checking/i.test(a.name)) ids.add(a.id);
+  }
+  return ids;
+}
+
+/**
+ * Money that left an everyday account between two dates without a
+ * spending category: a cash machine visit recorded as a plain withdrawal,
+ * a transfer to savings, a bill not yet filed. Newest first. These are
+ * not added to spending, because a transfer to your own savings is not
+ * money spent, but they are shown so nothing leaves unseen.
+ */
+export function uncategorisedOut(state, { start, end }) {
+  const ids = everydayAccountIds(state);
+  return (state.transactions || [])
+    .filter((tx) => tx.direction === 'out' && !tx.spendCategoryId && ids.has(tx.accountId)
+      && tx.date >= start && tx.date <= end)
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1
+      : String(b.createdAt || '').localeCompare(String(a.createdAt || ''))));
 }
 
 /**
