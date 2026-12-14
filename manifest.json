@@ -7,8 +7,8 @@
   "id": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0F1013",
-  "theme_color": "#0F1013",
+  "background_color": "#100F17",
+  "theme_color": "#100F17",
   "lang": "en-GB",
   "dir": "ltr",
   "categories": [

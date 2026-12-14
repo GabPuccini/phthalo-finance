@@ -1,8 +1,10 @@
 /* ==================================================================
    Phthalo Finance
    ------------------------------------------------------------------
-   A near black dark theme with crisp white text, and a matching light
-   theme. Every colour below was measured before it was used, and the
+   A deep navy and violet dark theme after the Proton sign in screen: a
+   soft violet glow behind everything, cards with a fine light edge, bright
+   violet buttons and outlined text boxes. A matching light theme follows.
+   Every colour below was measured before it was used, and the
    values are mirrored in THEME_COLOURS and CATEGORY_COLOURS in
    src/logic.js. A test reads this file and fails if the two disagree.
 
@@ -12,8 +14,8 @@
    ================================================================== */
 
 :root {
-  --radius-card: 16px;
-  --radius-control: 12px;
+  --radius-card: 20px;
+  --radius-control: 10px;
   --gap: 16px;
   --tap: 44px;               /* minimum touch target */
   --tabbar: 64px;
@@ -25,17 +27,19 @@
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #0F1013;
-  --surface: #1A1B1F;
-  --raised: #25272C;
-  --hairline: #2D3036;
-  --axis: #3D4047;
-  --ink: #F4F5F7;
-  --muted: #9AA1AC;
-  --accent: #9085E9;
-  --accent-ink: #0F1013;
-  --accent-text: #B1A8FF;
-  --accent-wash: rgba(144, 133, 233, 0.16);
+  --canvas: #100F17;
+  --surface: #1C1B24;
+  --raised: #24222C;
+  --field: #15141C;
+  --field-border: #6B6779;
+  --hairline: #302E3A;
+  --axis: #4A4757;
+  --ink: #FFFFFF;
+  --muted: #A7A4B5;
+  --accent: #6D4AFF;
+  --accent-ink: #FFFFFF;
+  --accent-text: #9A86FF;
+  --accent-wash: rgba(109, 74, 255, 0.18);
   --positive: #0CA30C;
   --positive-text: #2FC24A;
   --positive-wash: rgba(47, 194, 74, 0.14);
@@ -45,8 +49,13 @@
   --warning: #FAB219;
   --warning-text: #FAB219;
   --warning-wash: rgba(250, 178, 25, 0.14);
-  --scrim: rgba(0, 0, 0, 0.62);
-  --lift: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --scrim: rgba(5, 4, 12, 0.66);
+  --lift: 0 8px 28px rgba(0, 0, 0, 0.5);
+  /* The violet glow behind the page, and the frosted bars that float over it. */
+  --glow: rgba(109, 74, 255, 0.30);
+  --glow-far: rgba(88, 52, 220, 0.10);
+  --bar: rgba(16, 15, 23, 0.92);
+  --bar-soft: rgba(16, 15, 23, 0.6);
 
   /* Colour means category, everywhere it appears. */
   --cat-crypto: #D95926;
@@ -55,28 +64,30 @@
   --cat-metals: #C98500;
   --cat-cash: #D55181;
   --cat-debt: #D03B3B;
-  --cat-crypto-ink: #111318;
-  --cat-property-ink: #111318;
-  --cat-investments-ink: #111318;
-  --cat-metals-ink: #111318;
-  --cat-cash-ink: #111318;
+  --cat-crypto-ink: #16141C;
+  --cat-property-ink: #16141C;
+  --cat-investments-ink: #16141C;
+  --cat-metals-ink: #16141C;
+  --cat-cash-ink: #16141C;
   --cat-debt-ink: #FFFFFF;
 }
 
 /* ---------- Light ---------- */
 :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #F2F3F6;
+  --canvas: #F3F2F8;
   --surface: #FFFFFF;
-  --raised: #F0F1F4;
-  --hairline: #E4E6EB;
-  --axis: #C5CAD2;
-  --ink: #111318;
-  --muted: #5C6370;
-  --accent: #6250D6;
+  --raised: #EEEDF4;
+  --field: #FFFFFF;
+  --field-border: #8A8699;
+  --hairline: #E2E0EA;
+  --axis: #C4C1D0;
+  --ink: #16141C;
+  --muted: #5D5A6B;
+  --accent: #6D4AFF;
   --accent-ink: #FFFFFF;
-  --accent-text: #5543C8;
-  --accent-wash: rgba(98, 80, 214, 0.10);
+  --accent-text: #5B3BE8;
+  --accent-wash: rgba(109, 74, 255, 0.10);
   --positive: #0CA30C;
   --positive-text: #0B6E2B;
   --positive-wash: rgba(11, 110, 43, 0.10);
@@ -86,8 +97,12 @@
   --warning: #FAB219;
   --warning-text: #875A00;
   --warning-wash: rgba(250, 178, 25, 0.16);
-  --scrim: rgba(17, 19, 24, 0.40);
-  --lift: 0 6px 18px rgba(17, 19, 24, 0.18);
+  --scrim: rgba(22, 20, 28, 0.40);
+  --lift: 0 8px 24px rgba(22, 20, 28, 0.14);
+  --glow: rgba(109, 74, 255, 0.13);
+  --glow-far: rgba(109, 74, 255, 0.05);
+  --bar: rgba(243, 242, 248, 0.92);
+  --bar-soft: rgba(243, 242, 248, 0.66);
 
   --cat-crypto: #EB6834;
   --cat-property: #1BAF7A;
@@ -95,11 +110,11 @@
   --cat-metals: #EDA100;
   --cat-cash: #E87BA4;
   --cat-debt: #D03B3B;
-  --cat-crypto-ink: #111318;
-  --cat-property-ink: #111318;
+  --cat-crypto-ink: #16141C;
+  --cat-property-ink: #16141C;
   --cat-investments-ink: #FFFFFF;
-  --cat-metals-ink: #111318;
-  --cat-cash-ink: #111318;
+  --cat-metals-ink: #16141C;
+  --cat-cash-ink: #16141C;
   --cat-debt-ink: #FFFFFF;
 }
 
@@ -115,7 +130,12 @@ body {
   font-size: 16px;
   line-height: 1.5;
   color: var(--ink);
-  background: var(--canvas);
+  /* The soft violet glow of the Proton sign in screen, behind the top of the page. */
+  background:
+    radial-gradient(min(110%, 900px) 520px at 50% 150px, var(--glow), transparent 72%) no-repeat,
+    radial-gradient(min(140%, 1400px) 900px at 50% 260px, var(--glow-far), transparent 70%) no-repeat,
+    var(--canvas);
+  min-height: 100vh;
   overflow-x: hidden;
   /* Room for the tab bar and the add button, so the last card can scroll clear of both. */
   padding-bottom: calc(var(--tabbar) + 96px + env(safe-area-inset-bottom, 0px));
@@ -160,7 +180,9 @@ svg { display: block; }
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--canvas);
+  background: var(--bar-soft);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   padding-top: env(safe-area-inset-top, 0px);
 }
 
@@ -179,10 +201,8 @@ svg { display: block; }
   letter-spacing: -0.01em;
 }
 
-.brand-mark {
-  width: 24px; height: 24px; border-radius: 7px; flex: none;
-  background: var(--accent);
-}
+.brand-mark { width: 28px; height: 28px; flex: none; }
+.brand-mark svg { width: 100%; height: 100%; }
 
 .appbar-actions { display: flex; gap: 4px; }
 
@@ -218,6 +238,7 @@ body.is-detail { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
   grid-template-columns: 22px 1fr;
   gap: 4px 12px;
   background: var(--surface);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
   padding: 14px 16px;
   font-size: 14px;
@@ -251,9 +272,11 @@ body.is-detail { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 .button:hover { filter: brightness(1.08); }
 .button:active { transform: scale(0.97); }
 .button svg { width: 18px; height: 18px; }
-.button.is-primary { background: var(--accent); color: var(--accent-ink); }
+.button.is-primary { background: var(--accent); color: var(--accent-ink); box-shadow: 0 6px 18px -8px var(--accent); }
 .button.is-danger { color: var(--negative-text); }
 .button.is-quiet { background: transparent; color: var(--accent-text); }
+/* A secondary button is outlined, as on the Proton screens. */
+.button:not(.is-primary):not(.is-quiet) { box-shadow: inset 0 0 0 1px var(--hairline); }
 .button.is-small { min-height: var(--tap); padding: 8px 14px; font-size: 14px; }
 .button.is-block { width: 100%; }
 .button[disabled] { opacity: 0.4; cursor: not-allowed; }
@@ -282,6 +305,7 @@ body.is-detail { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
   width: 58px; height: 58px;
   border: 0; border-radius: 50%;
   background: var(--accent); color: var(--accent-ink);
+  box-shadow: 0 10px 28px -8px var(--accent), var(--lift);
   display: grid; place-items: center;
   box-shadow: var(--lift);
   cursor: pointer;
@@ -337,11 +361,12 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
   padding: 4px;
   margin: 8px 0 22px;
   background: var(--surface);
-  border-radius: 14px;
+  border: 1px solid var(--hairline);
+  border-radius: calc(var(--radius-control) + 4px);
 }
 .range button {
   min-height: var(--tap);
-  border: 0; border-radius: 10px;
+  border: 0; border-radius: var(--radius-control);
   background: transparent; color: var(--muted);
   font: inherit; font-size: 14px; font-weight: 650;
   cursor: pointer;
@@ -373,7 +398,7 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
   column-gap: 14px;
   padding: 14px 16px;
   background: var(--surface);
-  border: 0;
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
   color: inherit;
   font: inherit;
@@ -425,22 +450,27 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 
 /* ================= Category badge ================= */
 
+/* Rounded squares lit from the top left, like a row of app icons. The light
+   and the shade only reach the corners, so the glyph in the middle sits on
+   the measured category colour. */
 .badge {
-  width: 44px; height: 44px; border-radius: 50%;
+  width: 44px; height: 44px; border-radius: 30%;
   display: grid; place-items: center; flex: none;
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 45%,
+    rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.16));
 }
 .badge svg { width: 22px; height: 22px; }
 .badge.is-large { width: 56px; height: 56px; }
 .badge.is-large svg { width: 28px; height: 28px; }
 .badge.is-small { width: 34px; height: 34px; }
 .badge.is-small svg { width: 18px; height: 18px; }
-.badge-crypto      { background: var(--cat-crypto);      color: var(--cat-crypto-ink); }
-.badge-property    { background: var(--cat-property);    color: var(--cat-property-ink); }
-.badge-investments { background: var(--cat-investments); color: var(--cat-investments-ink); }
-.badge-metals      { background: var(--cat-metals);      color: var(--cat-metals-ink); }
-.badge-cash        { background: var(--cat-cash);        color: var(--cat-cash-ink); }
+.badge-crypto      { background-color: var(--cat-crypto);      color: var(--cat-crypto-ink); }
+.badge-property    { background-color: var(--cat-property);    color: var(--cat-property-ink); }
+.badge-investments { background-color: var(--cat-investments); color: var(--cat-investments-ink); }
+.badge-metals      { background-color: var(--cat-metals);      color: var(--cat-metals-ink); }
+.badge-cash        { background-color: var(--cat-cash);        color: var(--cat-cash-ink); }
 /* Debt is not a category of what you own, so its badge differs in kind as
-   well as colour: an outlined ring rather than a solid disc. Measured, a
+   well as colour: an outline rather than a solid tile. Measured, a
    solid red disc beside the solid Cash disc fell below the colour
    separation floor in dark mode. */
 .badge-debt        { background: var(--negative-wash);   color: var(--negative-text); box-shadow: inset 0 0 0 1.5px var(--negative-text); }
@@ -450,6 +480,7 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 
 .card {
   background: var(--surface);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
   padding: 16px;
   overflow: hidden;
@@ -458,6 +489,7 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 
 .empty {
   background: var(--surface);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
   padding: 28px 20px;
   text-align: center;
@@ -658,7 +690,7 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 
 .quick-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 22px 0 6px; }
 
-.info-card { background: var(--surface); border-radius: var(--radius-card); padding: 16px; margin-top: 12px; }
+.info-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-card); padding: 16px; margin-top: 12px; }
 .info-card-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 8px; }
 .info-card p { font-size: 15px; }
 .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -746,12 +778,14 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
   font: inherit;
   font-size: 16px;               /* 16px stops iOS zooming the page on focus */
   color: var(--ink);
-  background: var(--raised);
-  border: 1.5px solid transparent;
+  background: var(--field);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-control);
   font-variant-numeric: tabular-nums;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
-.input:focus, .select:focus { outline: none; border-color: var(--accent); }
+.input::placeholder { color: var(--muted); opacity: 1; }
+.input:focus, .select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
 .input.has-error, .select.has-error { border-color: var(--negative-text); }
 .input-money { font-size: 22px; font-weight: 650; min-height: 58px; }
 
@@ -762,16 +796,17 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .segmented {
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   gap: 4px; padding: 4px;
-  background: var(--raised); border-radius: 14px;
+  background: var(--field); border-radius: calc(var(--radius-control) + 4px);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .segmented button {
   min-height: var(--tap);
-  border: 0; border-radius: 10px;
+  border: 0; border-radius: var(--radius-control);
   background: transparent; color: var(--muted);
   font: inherit; font-size: 14.5px; font-weight: 650;
   cursor: pointer;
 }
-.segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.segmented button[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); }
 
 .form-actions { display: flex; gap: 10px; margin-top: 20px; }
 .form-actions .button { flex: 1; }
@@ -788,7 +823,9 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .sheet-backdrop[hidden] { display: none; }
 
 .sheet {
-  background: var(--canvas);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-bottom: 0;
   width: 100%; max-width: var(--shell);
   max-height: 92vh; overflow-y: auto;
   border-radius: 22px 22px 0 0;
@@ -810,7 +847,9 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .tabbar {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
   display: flex; justify-content: center;
-  background: var(--canvas);
+  background: var(--bar);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   border-top: 1px solid var(--hairline);
   padding: 0 max(8px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(8px, env(safe-area-inset-left, 0px));
 }
@@ -913,7 +952,7 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .plan-card {
   width: 100%; display: grid; gap: 4px;
   margin: 6px 0 4px; padding: 14px 16px;
-  background: var(--surface); border: 0; border-radius: var(--radius-card);
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-card);
   color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .plan-card:hover, .plan-card:active { background: var(--raised); }
@@ -949,9 +988,6 @@ fieldset.field > legend { padding: 0; margin-bottom: 6px; }
   box-shadow: inset 0 0 0 9px var(--raised);
   background-color: var(--accent);
   background-size: 18px 18px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230F1013' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
-}
-:root[data-theme="light"] .check:checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
 }
 .check:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -4px; }

@@ -6,7 +6,7 @@
  */
 
 const svg = (paths, extra = '') =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" `
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" `
   + `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${paths}</svg>`;
 
 /** One glyph per category, drawn inside the round coloured badge. */

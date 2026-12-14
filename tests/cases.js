@@ -652,6 +652,20 @@ test('a withdrawal larger than the balance is flagged rather than silently allow
   assert.equal(L.checkWithdrawal(account('d', 'Debt', 'liability', 'Debt'), 0, 100).ok, true);
 });
 
+test('selling units is checked against units held, not against pounds', () => {
+  const btc = account('btc', 'Bitcoin', 'quantity', 'Crypto', { unit: 'BTC', unitPricePence: 6000000 });
+  const half = L.UNIT_SCALE / 2;
+  assert.equal(L.checkWithdrawal(btc, 0, 0, { heldUnitsE8: L.UNIT_SCALE, unitsE8: half }).ok, true);
+  assert.equal(L.checkWithdrawal(btc, 0, 0, { heldUnitsE8: L.UNIT_SCALE, unitsE8: L.UNIT_SCALE }).ok, true,
+    'selling everything is fine');
+  // A backdated sale of 0.8 BTC at an old, lower price is worth less in pounds than
+  // the 0.5 BTC held today, yet it still sells more than is held.
+  const over = L.checkWithdrawal(btc, 3000000, 2000000, { heldUnitsE8: half, unitsE8: 80000000 });
+  assert.equal(over.ok, false);
+  assert.match(over.warning, /sells 0\.8 BTC/);
+  assert.match(over.warning, /holds 0\.5 BTC today/);
+});
+
 /* ------------------------------------------------------------------ */
 /* Formatting                                                          */
 /* ------------------------------------------------------------------ */
@@ -702,6 +716,39 @@ test('money input rejects text and impossible amounts', () => {
   assert.equal(L.parseMoneyToPence('1e5').ok, false);
   assert.equal(L.parseMoneyToPence('NaN').ok, false);
   assert.equal(L.parseMoneyToPence(null).ok, false);
+});
+
+test('a decimal comma from a European keypad is read as a decimal', () => {
+  // These used to lose the comma: 0,5 became 5 and 12,50 became 1,250.
+  assert.equal(L.parseMoneyToPence('12,50').pence, 1250);
+  assert.equal(L.parseMoneyToPence('0,5').pence, 50);
+  assert.equal(L.parseMoneyToPence(',75').pence, 75);
+  assert.equal(L.parseMoneyToPence('1234,56').pence, 123456);
+  assert.equal(L.parseMoneyToPence('1.234,56').pence, 123456, 'point groups, comma decimal');
+  assert.equal(L.parseMoneyToPence('1,234.56').pence, 123456, 'comma groups, point decimal');
+  assert.equal(L.parseMoneyToPence('12 345,67').pence, 1234567);
+  assert.equal(L.parseMoneyToPence('1.234.567').pence, 123456700);
+  assert.equal(L.parseMoneyToPence('-5,25', { allowNegative: true }).pence, -525);
+  assert.equal(L.parseUnitsToE8('0,5').unitsE8, L.UNIT_SCALE / 2);
+  assert.equal(L.parseUnitsToE8('0,05').unitsE8, L.UNIT_SCALE / 20);
+  assert.equal(L.parseUnitsToE8('0,500').unitsE8, L.UNIT_SCALE / 2, 'a zero whole part means a decimal');
+  assert.equal(L.parseUnitsToE8('2,25').unitsE8, 225000000);
+});
+
+test('thousands commas still work, and muddled separators are refused', () => {
+  assert.equal(L.parseMoneyToPence('1,500').pence, 150000, 'three digits after a comma in money are thousands');
+  assert.equal(L.parseMoneyToPence('£1,234,567').pence, 123456700);
+  assert.equal(L.parseUnitsToE8('1,234,567').unitsE8, 1234567 * L.UNIT_SCALE);
+  for (const bad of ['1,2,3', '1,23,456', '1.2.3', '1,234.5.6', '12,3456,7']) {
+    assert.equal(L.parseMoneyToPence(bad).ok, false, bad);
+    assert.match(L.parseMoneyToPence(bad).error, /commas and points/, bad);
+    assert.equal(L.parseUnitsToE8(bad).ok, false, bad);
+  }
+  // For a quantity, 1,500 could be fifteen hundred or one and a half, so ask.
+  const unclear = L.parseUnitsToE8('1,500');
+  assert.equal(unclear.ok, false);
+  assert.match(unclear.error, /1500 or 1\.5/);
+  assert.equal(L.parseUnitsToE8('1500').unitsE8, 1500 * L.UNIT_SCALE);
 });
 
 test('quantity input rejects text and takes eight decimal places', () => {
@@ -819,6 +866,22 @@ test('CSV marks withdrawals with a minus sign', () => {
     [tx('sav', '2026-01-02', 'out', 40)]
   );
   assert.match(L.transactionsToCsv(state), /2026-01-02,Savings,Cash,balance,Out,-40\.00/);
+});
+
+test('CSV keeps typed text from running as a spreadsheet formula', () => {
+  const state = makeState(
+    [account('sav', '=HYPERLINK("x")', 'balance', 'Cash')],
+    [
+      tx('sav', '2026-01-03', 'out', 40, { note: '-refund' }),
+      tx('sav', '2026-01-04', 'in', 5, { note: '@home' }),
+      tx('sav', '2026-01-05', 'in', 6, { note: 'plain note' })
+    ]
+  );
+  const lines = L.transactionsToCsv(state).trim().split('\r\n');
+  assert.equal(lines[1], `2026-01-03,"'=HYPERLINK(""x"")",Cash,balance,Out,-40.00,,,'-refund`,
+    'text cells gain an apostrophe while the signed amount stays a number');
+  assert.match(lines[2], /,'@home$/);
+  assert.match(lines[3], /,plain note$/);
 });
 
 test('CSV of an empty ledger is still a valid file with headers', () => {
@@ -1085,13 +1148,24 @@ test('every text colour reaches WCAG AA on every background in both themes', () 
   for (const theme of ['light', 'dark']) {
     const t = L.THEME_COLOURS[theme];
     for (const textKey of ['ink', 'muted', 'accentText', 'positiveText', 'negativeText', 'warningText']) {
-      for (const bgKey of ['surface', 'canvas', 'raised']) {
+      for (const bgKey of ['surface', 'canvas', 'raised', 'field']) {
         const ratio = L.contrastRatio(t[textKey], t[bgKey]);
         assert.ok(
           ratio >= 4.5,
           `${theme}: ${textKey} on ${bgKey} is ${ratio.toFixed(2)} to 1, below the 4.5 minimum`
         );
       }
+    }
+  }
+});
+
+test('the outline of a text box stands out from its inside and from the card', () => {
+  // WCAG asks 3 to 1 for the edge that shows where a control is.
+  for (const theme of ['light', 'dark']) {
+    const t = L.THEME_COLOURS[theme];
+    for (const bg of ['field', 'surface']) {
+      const ratio = L.contrastRatio(t.fieldBorder, t[bg]);
+      assert.ok(ratio >= 3, `${theme}: text box outline on ${bg} is ${ratio.toFixed(2)} to 1`);
     }
   }
 });

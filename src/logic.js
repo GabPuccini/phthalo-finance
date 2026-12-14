@@ -36,8 +36,9 @@ export const CATEGORIES = [
 /**
  * Theme colours.
  *
- * A near black, neutral dark theme with crisp white text, in the spirit of
- * Ledger Live, and a matching light theme. Every value here was measured
+ * A deep navy and violet dark theme with crisp white text and a bright
+ * violet accent, in the spirit of the Proton sign in screen, and a matching
+ * light theme. Every value here was measured
  * before it was used: each text colour reaches WCAG AA (4.5 to 1) against
  * the surface, the canvas and the raised fill in its theme, and each mark
  * colour clears 3 to 1 against the surface it is drawn on. The test suite
@@ -49,6 +50,7 @@ export const CATEGORIES = [
  *                the net worth line, goal rings and progress, account bars
  *   accentInk    text placed on an accent fill, such as a button label
  *   accentText   accent coloured text on a surface, such as a link
+ *   field        the inside of a text box, with fieldBorder around it at 3 to 1
  *   positive     money in, gains, ahead of pace
  *   negative     money out, debt, behind pace
  *   warning      a stale unit price
@@ -56,16 +58,18 @@ export const CATEGORIES = [
  */
 export const THEME_COLOURS = {
   dark: {
-    canvas: '#0F1013',
-    surface: '#1A1B1F',
-    raised: '#25272C',
-    hairline: '#2D3036',
-    axis: '#3D4047',
-    ink: '#F4F5F7',
-    muted: '#9AA1AC',
-    accent: '#9085E9',
-    accentInk: '#0F1013',
-    accentText: '#B1A8FF',
+    canvas: '#100F17',
+    surface: '#1C1B24',
+    raised: '#24222C',
+    field: '#15141C',
+    fieldBorder: '#6B6779',
+    hairline: '#302E3A',
+    axis: '#4A4757',
+    ink: '#FFFFFF',
+    muted: '#A7A4B5',
+    accent: '#6D4AFF',
+    accentInk: '#FFFFFF',
+    accentText: '#9A86FF',
     positive: '#0CA30C',
     positiveText: '#2FC24A',
     negative: '#D03B3B',
@@ -74,16 +78,18 @@ export const THEME_COLOURS = {
     warningText: '#FAB219'
   },
   light: {
-    canvas: '#F2F3F6',
+    canvas: '#F3F2F8',
     surface: '#FFFFFF',
-    raised: '#F0F1F4',
-    hairline: '#E4E6EB',
-    axis: '#C5CAD2',
-    ink: '#111318',
-    muted: '#5C6370',
-    accent: '#6250D6',
+    raised: '#EEEDF4',
+    field: '#FFFFFF',
+    fieldBorder: '#8A8699',
+    hairline: '#E2E0EA',
+    axis: '#C4C1D0',
+    ink: '#16141C',
+    muted: '#5D5A6B',
+    accent: '#6D4AFF',
     accentInk: '#FFFFFF',
-    accentText: '#5543C8',
+    accentText: '#5B3BE8',
     positive: '#0CA30C',
     positiveText: '#0B6E2B',
     negative: '#D03B3B',
@@ -372,11 +378,56 @@ export function formatPercent(fraction, decimals = 0) {
  * Parse user input into pence. Returns { ok, pence, error }. Rejects text,
  * blank input and anything with more than two decimal places.
  */
+const SEPARATOR_ERROR = 'Check the commas and points in that number';
+
+/**
+ * Read thousands separators and decimal separators the way people type them, so
+ * a decimal comma from a European keypad ("0,5") is never taken for a thousands
+ * comma ("0,5" used to become 5). Returns plain digits with at most one point.
+ *  1,234.56 and 1.234,56: whichever mark comes last is the decimal mark.
+ *  12,5 and 0,500: a lone comma is a decimal comma unless three digits follow a
+ *  whole part that is not zero (1,500), which reads as thousands for money. For
+ *  quantities that case is unclear, so the caller is told to ask.
+ *  1,234,567 and 1.234.567: repeated marks must group digits in threes.
+ */
+export function normaliseSeparators(text, { unclearComma = 'thousands' } = {}) {
+  const sign = text.startsWith('-') ? '-' : '';
+  const body = sign ? text.slice(1) : text;
+  if (!/^[\d.,]*$/.test(body)) return { ok: true, text };
+  const lastDot = body.lastIndexOf('.');
+  const lastComma = body.lastIndexOf(',');
+  const grouped = (whole, mark) => new RegExp(`^\\d{1,3}(\\${mark}\\d{3})*$`).test(whole);
+  if (lastDot >= 0 && lastComma >= 0) {
+    const decimal = lastDot > lastComma ? '.' : ',';
+    const group = decimal === '.' ? ',' : '.';
+    const at = Math.max(lastDot, lastComma);
+    const whole = body.slice(0, at);
+    if (!grouped(whole, group)) return { ok: false };
+    return { ok: true, text: `${sign}${whole.split(group).join('')}.${body.slice(at + 1)}` };
+  }
+  const mark = lastComma >= 0 ? ',' : (lastDot >= 0 ? '.' : null);
+  if (!mark) return { ok: true, text };
+  const parts = body.split(mark);
+  if (parts.length > 2) {
+    return grouped(body, mark) ? { ok: true, text: `${sign}${parts.join('')}` } : { ok: false };
+  }
+  if (mark === '.') return { ok: true, text };
+  const [whole, frac] = parts;
+  if (frac.length === 3 && /^[1-9]\d{0,2}$/.test(whole)) {
+    if (unclearComma === 'ask') return { ok: false, unclear: [`${sign}${whole}${frac}`, `${sign}${whole}.${frac}`.replace(/\.?0+$/, '')] };
+    return { ok: true, text: `${sign}${whole}${frac}` };
+  }
+  return { ok: true, text: `${sign}${whole}.${frac}` };
+}
+
 export function parseMoneyToPence(input, options = {}) {
   const { allowNegative = false, allowZero = false } = options;
   if (input === null || input === undefined) return { ok: false, error: 'Enter an amount' };
-  const raw = String(input).trim().replace(/[£,\s]/g, '');
-  if (raw === '') return { ok: false, error: 'Enter an amount' };
+  const typed = String(input).trim().replace(/[£\s]/g, '');
+  if (typed === '') return { ok: false, error: 'Enter an amount' };
+  const separators = normaliseSeparators(typed);
+  if (!separators.ok) return { ok: false, error: SEPARATOR_ERROR };
+  const raw = separators.text;
   if (!/^-?\d*(\.\d{1,2})?$/.test(raw) || raw === '-' || raw === '.') {
     return { ok: false, error: 'Use numbers only, with at most two decimal places' };
   }
@@ -394,8 +445,15 @@ export function parseMoneyToPence(input, options = {}) {
 export function parseUnitsToE8(input, options = {}) {
   const { allowZero = false } = options;
   if (input === null || input === undefined) return { ok: false, error: 'Enter a quantity' };
-  const raw = String(input).trim().replace(/[,\s]/g, '');
-  if (raw === '') return { ok: false, error: 'Enter a quantity' };
+  const typed = String(input).trim().replace(/\s/g, '');
+  if (typed === '') return { ok: false, error: 'Enter a quantity' };
+  const separators = normaliseSeparators(typed, { unclearComma: 'ask' });
+  if (!separators.ok) {
+    return { ok: false, error: separators.unclear
+      ? `Write ${separators.unclear[0]} or ${separators.unclear[1]}, as that comma could mean either`
+      : SEPARATOR_ERROR };
+  }
+  const raw = separators.text;
   if (!/^-?\d*(\.\d{1,8})?$/.test(raw) || raw === '-' || raw === '.') {
     return { ok: false, error: 'Use numbers only, with at most eight decimal places' };
   }
@@ -1015,8 +1073,21 @@ export function projectPayoff(balancePence, monthlyPaymentPence, annualRatePct, 
  * Returns { ok, warning } rather than blocking, because a correction
  * entry sometimes legitimately needs to do this.
  */
-export function checkWithdrawal(account, currentPence, amountPence) {
+export function checkWithdrawal(account, currentPence, amountPence, units = null) {
   if (!account || account.type === 'liability') return { ok: true, warning: null };
+  if (account.type === 'quantity' && units) {
+    // Count units, not pounds: a sale dated in the past is valued at that day's
+    // price while the holding is valued at today's, so pounds do not compare.
+    const held = Math.round(units.heldUnitsE8 || 0);
+    const sold = Math.round(units.unitsE8 || 0);
+    if (held - sold >= 0) return { ok: true, warning: null };
+    const unit = account.unit || 'units';
+    return {
+      ok: false,
+      warning: `That sells ${formatUnits(sold)} ${unit}, but ${account.name} holds `
+        + `${formatUnits(held)} ${unit} today, so the holding would fall below zero.`
+    };
+  }
   const after = Math.round(currentPence) - Math.round(amountPence);
   if (after >= 0) return { ok: true, warning: null };
   return {
@@ -1034,6 +1105,16 @@ function csvCell(value) {
   const text = value === null || value === undefined ? '' : String(value);
   if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
+}
+
+/**
+ * Free text the user typed (names, notes) is made safe for spreadsheets: a cell
+ * that starts with = + - @ or a tab would otherwise run as a formula in Excel,
+ * Numbers or Sheets. A leading apostrophe keeps it as plain text.
+ */
+function csvText(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
 }
 
 export const CSV_HEADERS = [
@@ -1057,8 +1138,8 @@ export function transactionsToCsv(state) {
     const signedAmount = tx.direction === 'out' ? `-${amount}` : amount;
     lines.push([
       tx.date,
-      account ? account.name : tx.accountId,
-      account ? account.category : '',
+      csvText(account ? account.name : tx.accountId),
+      csvText(account ? account.category : ''),
       account ? account.type : '',
       tx.direction === 'out' ? 'Out' : 'In',
       signedAmount,
@@ -1066,7 +1147,7 @@ export function transactionsToCsv(state) {
       Number.isFinite(tx.unitPricePence) && tx.unitPricePence
         ? (tx.unitPricePence / 100).toFixed(2)
         : '',
-      tx.note || ''
+      csvText(tx.note || '')
     ].map(csvCell).join(','));
   }
   return `${lines.join('\r\n')}\r\n`;

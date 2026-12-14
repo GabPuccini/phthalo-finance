@@ -1,7 +1,8 @@
 # Testing
 
-What was actually run for the October 2026 redesign and the long term plan that followed
-it, what it said, and what is not covered. Everything below was executed rather than
+What was actually run for the October 2026 redesign, the long term plan that followed
+it, and the December 2026 review and Proton style restyle, what it said, and what is not
+covered. Everything below was executed rather than
 described.
 
 Environment: Node v22.22.0 on Linux, Chromium driven by Playwright 1.63, viewport 375 by
@@ -12,9 +13,9 @@ Environment: Node v22.22.0 on Linux, Chromium driven by Playwright 1.63, viewpor
 ```
 $ node --test
 
-# tests 110
+# tests 115
 # suites 0
-# pass 110
+# pass 115
 # fail 0
 # cancelled 0
 # skipped 0
@@ -25,8 +26,8 @@ $ node --test
 Nothing needs installing to run this. Most of the five seconds is one test that genuinely
 waits out the five second price lookup timeout.
 
-107 of the 110 live in `tests/cases.js` and also run in the browser: opening `tests.html`
-reports **All 107 tests passed** with a clean console. The other three need the file
+112 of the 115 live in `tests/cases.js` and also run in the browser: opening `tests.html`
+reports **All 112 tests passed** with a clean console. The other three need the file
 system, so they run under Node only:
 
 * `styles.css` carries exactly the colours in `src/logic.js`, which are the measured ones.
@@ -46,10 +47,11 @@ system, so they run under Node only:
 | Goals | future date, past date, exceeded, target of zero, zero balance, pace ahead and behind, debt counting down |
 | Saving rates | one day left, none left, negative days, nothing left to save |
 | Debt | payoff with and without interest, a payment that never clears it, no payments, average repayment |
-| Formatting and input | zero, large, negative, the ten thousand boundary, units, text rejected |
-| CSV, import, migration | escaping, signed withdrawals, malformed and empty files, wrong types, a version 0 file, an old saved layout |
+| Formatting and input | zero, large, negative, the ten thousand boundary, units, text rejected; a decimal comma (0,5 and 12,50), both European and British grouping, muddled separators refused, and a quantity like 1,500 that could mean either asked about rather than guessed |
+| Selling | a sale of units is checked against the units held, so a backdated sale at an old price cannot quietly take a holding below zero |
+| CSV, import, migration | escaping, signed withdrawals, text that would run as a spreadsheet formula, malformed and empty files, wrong types, a version 0 file, an old saved layout |
 | Prices | a good response, malformed JSON, rate limiting, offline, a nonsense price, the five second timeout |
-| Palette | every text colour on every background in both themes, button labels, chart marks, category badges, the fixed allocation order |
+| Palette | every text colour on every background in both themes, text box outlines, button labels, chart marks, category badges, the fixed allocation order |
 | The plan engine | months and tax years; the mortgage formula (£153,000 at 5% over 30 years is £821.34); a loan clearing on the same payment count as the payoff projection, at £188 in February 2032 and at £247 nearly two years sooner; the Lifetime ISA bonus, its £4,000 limit and the April reset; a full pot passing money on; a cleared debt passing its payment on; the purchase with the Lifetime ISA to the price, a top up from the pot, and costs the pots cannot cover coming out of savings, with net worth falling by exactly the costs; the house plan's own figures |
 | The plan against real money | ahead, behind and on plan on a hand worked day; a forecast from balances exactly on plan reproducing the plan before and after the purchase and the loan; a loan account with nothing recorded not read as paid off; a debt recorded at zero passing its payment on; the Lifetime ISA allowance already used this tax year; the chart's three lines joining up |
 | The plan's shape | cleaning is idempotent and leaves no reference to a missing line or account; a version 1 save gains an empty plan and keeps one a newer tab wrote; export and import byte for byte with a plan; a broken plan refused on import; deleting an account unlinks it |
@@ -148,6 +150,32 @@ The new service worker serves the page and its code from one cache per release, 
 cannot happen again, and `tools/stamp-sw.mjs` plus a test make sure every release changes
 `sw.js` so installed copies notice it.
 
+## Bugs found in the December 2026 review
+
+The live release was checked end to end: every test, the browser run, and a read through
+of the code that handles money, dates, saving and prices. Found and fixed:
+
+1. **A decimal comma was read as a thousands comma.** On a phone set to Italy or most of
+   Europe the number keypad offers a comma for decimals, and the app threw commas away, so
+   0,5 BTC was saved as 5 BTC and £12,50 as £1,250. Commas and points are now read the way
+   people type them, a mix that makes no sense is refused with a clear message, and a
+   quantity such as 1,500 that could mean fifteen hundred or one and a half is asked about
+   instead of guessed. Rates on the Plan tab and on a debt take a decimal comma too.
+2. **Selling a holding was checked in pounds at two different prices.** A backdated sale
+   was valued at that day's price but compared with the holding at today's price, so it
+   could take the holding below zero with no warning, or warn when nothing was wrong. It
+   now compares units held with units sold.
+3. **The CSV export could carry a spreadsheet formula.** An account name or note starting
+   with an equals sign, a plus, a minus or an at sign would run as a formula when the file was opened in Excel, Numbers or
+   Sheets. Such text now starts with an apostrophe, which keeps it as plain text; amounts
+   are untouched.
+4. **Two open copies overwrote each other.** With the app open in two places at once, say
+   the home screen app and a browser tab, the last one to save threw away changes made in
+   the other. Each copy now takes the other's saves as they happen. Checked in the
+   browser with two tabs adding entries in turn: every entry kept.
+5. **Editing a holding of a thousand units or more** filled the box with a thousands comma,
+   which the stricter reading would have queried. The box is now filled without one.
+
 ## Bugs found during the redesign
 
 Found by testing and by looking at screenshots, and fixed:
@@ -185,8 +213,14 @@ The palette is no longer limited to a single hue, which removes the shortfall re
 for the first version, where nine accounts could not sit 15 lightness points apart.
 
 * **Text.** Ink, muted, accent, positive, negative and warning text each reach at least
-  4.5 to 1 against the surface, canvas and raised fills in both themes. The lowest is
-  5.19 to 1, light mode negative text on the raised fill.
+  4.5 to 1 against the surface, canvas, raised and text box fills in both themes. The
+  lowest is 5.04 to 1, light mode negative text on the raised fill.
+* **The Proton violet.** White on the button violet, #6D4AFF, measures 5.15 to 1. The
+  violet clears 3 to 1 on every fill it is drawn on, the lowest being 3.04 to 1 against
+  the goal ring's track in dark mode.
+* **Text box outlines** measure 3.34 to 1 against the inside of the box and 3.12 against
+  the card in dark mode, and 3.53 in light mode, above the 3 to 1 asked for the edge of a
+  control.
 * **Category colours.** From a documented, colour vision checked palette, with a separate
   step per theme. The allocation bar keeps one fixed order, chosen by running all 120
   arrangements through a validator: its closest neighbours measure an OKLab difference of
@@ -217,7 +251,7 @@ for the first version, where nine accounts could not sit 15 lightness points apa
 ## Running the tests yourself
 
 ```sh
-node --test                      # 110 checks, nothing to install
+node --test                      # 115 checks, nothing to install
 python3 -m http.server 8000      # then open http://localhost:8000/tests.html
 ```
 

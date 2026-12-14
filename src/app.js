@@ -13,6 +13,7 @@
 
 import {
   CATEGORIES,
+  STORAGE_KEY,
   VISUAL_LIBRARY,
   accountSeries,
   activeAccounts,
@@ -294,6 +295,24 @@ function boot() {
   render();
   registerServiceWorker();
   watchSystemTheme();
+  watchOtherCopies();
+}
+
+/**
+ * The app can be open twice at once, say the home screen copy and a browser tab.
+ * Each takes the other's saves as they happen, so the last one to save never
+ * quietly overwrites a change made in the other.
+ */
+function watchOtherCopies() {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== null && event.key !== STORAGE_KEY) return;
+    if (event.key === null || event.newValue === null) { window.location.reload(); return; }
+    const loaded = store.load(todayISO());
+    if (!loaded.state) return;
+    app.state = loaded.state;
+    applyTheme(app.state.settings.theme || 'system');
+    render();
+  });
 }
 
 function isIosSafariNotInstalled() {
@@ -1475,7 +1494,7 @@ function transactionForm({ accountId, direction = 'in', txId = null }) {
         <div class="field" data-mode-field="units" hidden>
           <label for="tx-units">Quantity in ${esc(account.unit || 'units')}</label>
           <input class="input input-money" id="tx-units" name="units" type="text" inputmode="decimal"
-                 value="${esc(existing && existing.unitsE8 ? formatUnits(existing.unitsE8, 8) : '')}" placeholder="0.00000000" autocomplete="off">
+                 value="${esc(existing && existing.unitsE8 ? formatUnits(existing.unitsE8, 8).replace(/,/g, '') : '')}" placeholder="0.00000000" autocomplete="off">
           <p class="field-error" data-error="units" hidden></p>
         </div>
         <div class="field">
@@ -1636,7 +1655,7 @@ function handleAccountSubmit(form) {
 
   let interestRatePct = existing ? existing.interestRatePct : undefined;
   if (type === 'liability') {
-    const raw = String(data.get('interestRatePct') || '').trim();
+    const raw = decimalComma(String(data.get('interestRatePct') || '').trim().replace(/%$/, ''));
     if (raw === '') interestRatePct = undefined;
     else if (!/^\d{1,3}(\.\d{1,2})?$/.test(raw)) {
       setFieldError(form, 'interestRatePct', 'Enter a rate like 6.9, or leave it blank.');
@@ -1740,9 +1759,11 @@ function handleTransactionSubmit(form, { force = false } = {}) {
 
   // Warn before a withdrawal that takes an asset below zero.
   if (direction === 'out' && !force) {
-    const entry = balancesAt(app.state, today).get(account.id) || { valuePence: 0 };
-    const currentValue = txId ? entry.valuePence - originalSignedValue(txId) : entry.valuePence;
-    const check = checkWithdrawal(account, currentValue, amountPence);
+    const entry = balancesAt(app.state, today).get(account.id) || { valuePence: 0, unitsE8: 0 };
+    const original = txId ? originalSigned(txId) : { pence: 0, unitsE8: 0 };
+    const check = isQuantity
+      ? checkWithdrawal(account, 0, 0, { heldUnitsE8: entry.unitsE8 - original.unitsE8, unitsE8 })
+      : checkWithdrawal(account, entry.valuePence - original.pence, amountPence);
     if (!check.ok) {
       setFieldError(form, 'form', `${check.warning} Press save again to record it anyway.`);
       form.dataset.forceNext = '1';
@@ -1775,16 +1796,11 @@ function handleTransactionSubmit(form, { force = false } = {}) {
 }
 
 /** How much an existing entry currently contributes, so an edit compares fairly. */
-function originalSignedValue(txId) {
+function originalSigned(txId) {
   const tx = app.state.transactions.find((t) => t.id === txId);
-  if (!tx) return 0;
-  const account = accountById(tx.accountId);
-  if (!account) return 0;
-  if (account.type === 'quantity') {
-    const value = quantityValuePence(tx.unitsE8, account.unitPricePence || 0);
-    return tx.direction === 'out' ? -value : value;
-  }
-  return tx.direction === 'out' ? -tx.amountPence : tx.amountPence;
+  if (!tx) return { pence: 0, unitsE8: 0 };
+  const sign = tx.direction === 'out' ? -1 : 1;
+  return { pence: sign * (tx.amountPence || 0), unitsE8: sign * (tx.unitsE8 || 0) };
 }
 
 function handleGoalSubmit(form) {
@@ -2111,12 +2127,17 @@ function readMoney(form, data, name, { optional = false, allowNegative = false }
 }
 
 function readNumber(form, data, name, { min = -100, max = 100, whole = false } = {}) {
-  const raw = String(data.get(name) || '').trim().replace(/%$/, '');
+  const raw = decimalComma(String(data.get(name) || '').trim().replace(/%$/, ''));
   const pattern = whole ? /^\d{1,3}$/ : /^-?\d{1,3}(\.\d{1,2})?$/;
   if (!pattern.test(raw)) { setFieldError(form, name, whole ? 'Enter a whole number.' : 'Enter a number like 5 or 4.5.'); return null; }
   const value = Number(raw);
   if (value < min || value > max) { setFieldError(form, name, `Enter a number from ${min} to ${max}.`); return null; }
   return { value };
+}
+
+/** A rate typed as 4,5 on a European keypad means 4.5. */
+function decimalComma(raw) {
+  return /^-?\d*,\d+$/.test(raw) ? raw.replace(',', '.') : raw;
 }
 
 function readMonth(form, data, name) {
@@ -2394,7 +2415,7 @@ function applyTheme(setting) {
   const resolved = resolveTheme(setting);
   document.documentElement.setAttribute('data-theme', resolved);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', resolved === 'light' ? '#F2F3F6' : '#0F1013');
+  if (meta) meta.setAttribute('content', resolved === 'light' ? '#F3F2F8' : '#100F17');
 }
 
 function watchSystemTheme() {

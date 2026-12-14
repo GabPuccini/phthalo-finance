@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Phthalo Finance</title>
 <meta name="description" content="A private net worth and savings tracker that keeps all of its data on your own device.">
-<meta name="theme-color" content="#0F1013">
+<meta name="theme-color" content="#100F17">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -42,7 +42,7 @@
     }
     document.documentElement.setAttribute('data-theme', resolved);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', resolved === 'light' ? '#F2F3F6' : '#0F1013');
+    if (meta) meta.setAttribute('content', resolved === 'light' ? '#F3F2F8' : '#100F17');
   }());
 </script>
 </head>
@@ -50,18 +50,31 @@
 
 <header class="appbar" id="appbar">
   <div class="shell appbar-inner">
-    <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>Phthalo</h1>
+    <h1 class="brand"><span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 28 28">
+        <defs>
+          <linearGradient id="brand-fill" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#A48FFF"/>
+            <stop offset="0.5" stop-color="#6D4AFF"/>
+            <stop offset="1" stop-color="#4A26D9"/>
+          </linearGradient>
+        </defs>
+        <rect width="28" height="28" rx="8.5" fill="url(#brand-fill)"/>
+        <path d="M6.5 18.5l4.6-4.6 3.6 2.6 6.8-7.4" fill="none" stroke="#FFFFFF" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg></span>Phthalo</h1>
     <div class="appbar-actions">
       <button type="button" class="icon-button" data-action="refresh-prices"
               aria-label="Refresh unit prices from the internet" title="Refresh prices">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
           <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </button>
       <button type="button" class="icon-button" data-action="toggle-theme"
               aria-label="Switch between the light and dark theme" title="Switch theme">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" stroke-linejoin="round"/>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5"/>
+          <path d="M12 3.5a8.5 8.5 0 0 0 0 17Z" fill="currentColor" stroke="none"/>
         </svg>
       </button>
     </div>
@@ -89,32 +102,32 @@
 
 <nav class="tabbar" id="tabbar" aria-label="Main">
   <button type="button" data-action="go" data-view="home" aria-current="page">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
       <path d="M4 19V9.5L12 4l8 5.5V19a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z" stroke-linejoin="round"/>
     </svg>
     <span>Home</span>
   </button>
   <button type="button" data-action="go" data-view="insights">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
       <path d="M5 20V11M12 20V5M19 20v-6" stroke-linecap="round"/>
     </svg>
     <span>Insights</span>
   </button>
   <button type="button" data-action="go" data-view="plan">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
       <path d="M4 19.5h4.5V15H13v-4.5h4.5V6H20" stroke-linecap="round" stroke-linejoin="round"/>
       <circle cx="20" cy="4" r="1.6"/>
     </svg>
     <span>Plan</span>
   </button>
   <button type="button" data-action="go" data-view="activity">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
       <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" stroke-linecap="round"/>
     </svg>
     <span>Activity</span>
   </button>
   <button type="button" data-action="go" data-view="settings">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
       <circle cx="12" cy="12" r="3"/>
       <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
     </svg>

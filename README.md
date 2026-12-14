@@ -163,10 +163,16 @@ default accounts. Every figure in it can be changed on the tab.
 
 ## How it looks, and why
 
-The dark theme is near black and neutral rather than tinted, with crisp white text and one
-accent colour, violet, used for everything you can tap and for any chart that has a single
-series: the net worth line, the goal rings and progress bars, the account bars. A light
-theme mirrors it. The app follows your phone's setting, and uses dark when there is none.
+The dark theme takes after the Proton sign in screen: a deep navy and violet background
+with a soft violet glow behind the top of the page, cards with a fine light edge, text
+boxes with a clear grey outline, and crisp white text. One accent colour, Proton's bright
+violet, is used for everything you can tap and for any chart that has a single series:
+the net worth line, the goal rings and progress bars, the account bars. A light theme
+mirrors it. The app follows your phone's setting, and uses dark when there is none.
+
+The category badges are rounded squares lit from the top left, in the manner of a row of
+app icons, and the theme button is a half filled circle. These are drawn for this app in
+that style; nothing is copied from Proton's own logos.
 
 Colour does one job in each place it appears, and means the same thing everywhere:
 
@@ -174,7 +180,7 @@ Colour does one job in each place it appears, and means the same thing everywher
 * **Green and red** mean money in and money out, gains and losses, ahead and behind.
   Red is also the debt.
 * **Five category colours** (orange crypto, teal property savings, blue investments,
-  amber precious metals, pink cash) appear only on the allocation bar and on the round
+  amber precious metals, pink cash) appear only on the allocation bar and on the
   badge beside each account, so a colour always means a category.
 
 None of that was picked by eye. Every text colour was measured against every background

@@ -18,16 +18,25 @@ import zlib
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'icons')
 
-# From the palette in styles.css: the light theme accent, which holds
-# white comfortably, deepening slightly toward the bottom right.
-VIOLET_TOP = (0x7A, 0x6C, 0xE6)
-VIOLET_BOTTOM = (0x55, 0x43, 0xC8)
+# The accent from styles.css in the middle, lit to a soft lilac at the top
+# left and deepening toward the bottom right, like the Proton app icons. The
+# white line crosses the middle of the gradient, where it holds white well.
+VIOLET_TOP = (0xA4, 0x8F, 0xFF)
+VIOLET_MID = (0x6D, 0x4A, 0xFF)
+VIOLET_BOTTOM = (0x4A, 0x26, 0xD9)
 WHITE = (0xFF, 0xFF, 0xFF)
-NEAR_BLACK = (0x0F, 0x10, 0x13)
+NEAR_BLACK = (0x10, 0x0F, 0x17)
 
 
 def lerp(a, b, t):
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def gradient(t):
+    t = min(1.0, max(0.0, t))
+    if t < 0.5:
+        return lerp(VIOLET_TOP, VIOLET_MID, t / 0.5)
+    return lerp(VIOLET_MID, VIOLET_BOTTOM, (t - 0.5) / 0.5)
 
 
 def dist_to_segment(px, py, ax, ay, bx, by):
@@ -83,7 +92,7 @@ def render(size, maskable=False, full_bleed=False):
             # system rounds itself, and a rounded square otherwise.
             if maskable or full_bleed or rounded_rect_contains(px, py, size, radius):
                 t = (px + py) / (2.0 * size)
-                r, g, b = lerp(VIOLET_TOP, VIOLET_BOTTOM, min(1.0, max(0.0, t)))
+                r, g, b = gradient(t)
                 a = 255
             else:
                 r, g, b, a = 0, 0, 0, 0

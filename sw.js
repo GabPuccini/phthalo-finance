@@ -20,7 +20,7 @@
  * subfolder on GitHub Pages, not from the domain root.
  */
 
-const CACHE_VERSION = '54997e566625';
+const CACHE_VERSION = 'abac3d99d2be';
 const CACHE_NAME = `phthalo-finance-${CACHE_VERSION}`;
 
 const PRECACHE = [
@@ -98,7 +98,7 @@ self.addEventListener('fetch', (event) => {
       if (request.mode === 'navigate') {
         return new Response(
           '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-          + '<body style="font-family:system-ui;background:#0F1013;color:#F4F5F7;padding:24px">'
+          + '<body style="font-family:system-ui;background:#100F17;color:#FFFFFF;padding:24px">'
           + '<h1>Offline</h1><p>Phthalo is not saved for offline use on this device yet. '
           + 'Open it once while connected and it will work offline from then on.</p>',
           { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
