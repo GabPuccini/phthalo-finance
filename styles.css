@@ -66,6 +66,16 @@
   --glow-warm: rgba(214, 92, 170, 0.10);
   --bar: rgba(16, 15, 23, 0.92);
   --bar-soft: rgba(16, 15, 23, 0.6);
+  /* Each screen's glow: violet in the middle and one tint at a top corner. */
+  --g-violet: rgba(109, 74, 255, 0.32);
+  --g-peach: rgba(255, 160, 120, 0.16);
+  --g-pink: rgba(255, 120, 190, 0.14);
+  --g-blue: rgba(80, 170, 255, 0.14);
+  --g-orange: rgba(255, 140, 80, 0.20);
+  --g-teal: rgba(62, 224, 176, 0.11);
+  /* Panels let a little of the glow through. */
+  --card: rgba(29, 28, 36, 0.92);
+  --panel: rgba(22, 21, 28, 0.94);
   /* The Proton Pass pieces. */
   --edge: rgba(255, 255, 255, 0.11);
   --round: #2A2734;
@@ -136,6 +146,14 @@
   --glow-warm: rgba(214, 92, 170, 0.06);
   --bar: rgba(243, 242, 248, 0.92);
   --bar-soft: rgba(243, 242, 248, 0.66);
+  --g-violet: rgba(109, 74, 255, 0.13);
+  --g-peach: rgba(255, 150, 100, 0.12);
+  --g-pink: rgba(240, 100, 170, 0.10);
+  --g-blue: rgba(60, 150, 255, 0.11);
+  --g-orange: rgba(255, 130, 60, 0.13);
+  --g-teal: rgba(20, 180, 140, 0.10);
+  --card: rgba(255, 255, 255, 0.94);
+  --panel: rgba(255, 255, 255, 0.94);
   --edge: rgba(22, 20, 28, 0.09);
   --round: #ECEAF3;
   --round-ink: #16141C;
@@ -180,11 +198,14 @@ body {
   font-size: 16px;
   line-height: 1.5;
   color: var(--ink);
-  /* The soft violet glow of the Proton screens, with a faint warm light top right. */
+  /* The design canvas: a strong violet glow behind each screen's title, and a
+     second tint in one top corner that changes from screen to screen. */
+  --tint: var(--g-peach);
+  --tint-at: 0% 0%;
+  --violet-at: 50% 150px;
   background:
-    radial-gradient(min(110%, 900px) 520px at 30% 190px, var(--glow), transparent 72%) no-repeat,
-    radial-gradient(min(80%, 700px) 460px at 92% 0, var(--glow-warm), transparent 70%) no-repeat,
-    radial-gradient(min(140%, 1400px) 900px at 50% 260px, var(--glow-far), transparent 70%) no-repeat,
+    radial-gradient(min(90%, 760px) 340px at var(--tint-at), var(--tint), transparent 70%) no-repeat,
+    radial-gradient(min(115%, 1000px) 560px at var(--violet-at), var(--g-violet), transparent 72%) no-repeat,
     var(--canvas);
   min-height: 100vh;
   overflow-x: hidden;
@@ -193,6 +214,13 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
 }
+
+body[data-view="spending"] { --tint: var(--g-teal); --tint-at: 90% 0%; --violet-at: 40% 260px; }
+body[data-view="insights"] { --tint: var(--g-pink); --tint-at: 100% 0%; --violet-at: 40% 300px; }
+body[data-view="plan"] { --tint: var(--g-blue); --tint-at: 10% 0%; --violet-at: 55% 280px; }
+body[data-view="activity"] { --tint: var(--g-peach); --tint-at: 90% 0%; --violet-at: 30% 260px; }
+body[data-view="settings"] { --tint: transparent; --violet-at: 50% 180px; }
+body[data-view="account"] { --tint: var(--g-orange); --tint-at: 15% 40px; --violet-at: 60% 260px; }
 
 /* A component's own display rule must never beat the hidden attribute. */
 [hidden] { display: none !important; }
@@ -453,6 +481,36 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 }
 .chip-select select:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
+/* Activity: the search with its add button, two filter chips, one panel. */
+.search-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+.search-row .search { flex: 1; margin: 0; }
+.search-add {
+  flex: none; width: 48px; height: 48px; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer;
+  box-shadow: 0 10px 24px -8px var(--accent);
+}
+.search-add svg { width: 22px; height: 22px; }
+.search-add:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.filter-row { display: flex; gap: 8px; margin: 0 0 12px; }
+.filter-row .chip-select { flex: 0 1 auto; min-width: 0; }
+.filter-row .chip-select:last-child { flex: none; }
+.filter-row .chip-select select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+/* The add button sits beside the search here, so the floating one steps aside. */
+body[data-view="activity"] .fab { display: none; }
+.chip-select.has-icon > svg {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  width: 16px; height: 16px; color: var(--chip-ink); pointer-events: none;
+}
+.chip-select.has-icon select { padding-left: 36px; }
+.activity-panel {
+  padding: 6px; background: var(--panel); border: 1px solid var(--edge); border-radius: 22px;
+}
+.activity-panel .date-head { margin: 12px 12px 4px; font-size: 13px; }
+.activity-panel .list-group { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.activity-panel .list-row { border-radius: 14px; padding-left: 12px; padding-right: 12px; }
+.activity-panel .list-row + .list-row::before { display: none; }
+.row-date { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted); }
+
 .no-match { padding: 22px 16px; text-align: center; color: var(--muted); font-size: 14.5px; }
 
 /* ================= Hero: net worth ================= */
@@ -641,7 +699,7 @@ body.is-detail .fab { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 /* ================= Cards ================= */
 
 .card {
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--edge);
   border-radius: var(--radius-card);
   padding: 18px;
@@ -820,7 +878,13 @@ fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .card-tools .icon-button svg { width: 18px; height: 18px; }
 
 .page-intro { color: var(--muted); font-size: 14px; margin: 2px 0 14px; }
-.page-title { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; margin: 6px 0 4px; }
+.page-title { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0 4px; }
+/* A screen's heading: the title, a line under it, and an optional pill on the right. */
+.page-head { display: flex; align-items: flex-end; gap: 12px; margin: 6px 0 16px; }
+.page-head > div { flex: 1; min-width: 0; }
+.page-head .page-title { margin: 0; }
+.page-sub { margin-top: 6px; font-size: 15px; color: var(--muted); }
+.page-head .button { flex: none; }
 
 .chart { display: block; max-width: 100%; overflow: visible; }
 .chart-note { font-size: 13px; color: var(--muted); margin-top: 10px; }
@@ -897,6 +961,91 @@ fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .data-table td + td, .data-table th + th { white-space: nowrap; }
 
 /* ================= Goal rows in Insights ================= */
+
+/* The plan, as in the design canvas. */
+.plan-hero { padding: 24px 20px 20px; background: var(--surface); box-shadow: var(--lift); }
+.plan-hero-head { display: flex; align-items: center; gap: 14px; }
+.plan-hero-tile {
+  flex: none; width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center;
+  background: linear-gradient(145deg, #9CC8FF, #5A7BFF 55%, #6D4AFF); color: #120C35;
+}
+.plan-hero-tile svg { width: 28px; height: 28px; }
+.plan-hero-kicker { font-size: 14px; color: var(--muted); }
+.plan-hero-when { margin-top: 2px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.plan-hero-away { margin-top: 16px; }
+.plan-hero-away span { display: inline-block; padding: 6px 12px; border-radius: 999px; background: var(--accent-wash); color: var(--accent-text); font-size: 14px; font-weight: 600; }
+.plan-hero-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
+.plan-hero-stats > div { padding: 12px 10px; border-radius: 14px; background: var(--field); border: 1px solid var(--edge); min-width: 0; }
+.plan-hero-stats p:first-child { font-size: 12px; color: var(--muted); }
+.plan-hero-stats p:last-child { margin-top: 4px; font-size: clamp(13px, 3.9vw, 16px); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.plan-lines { margin-top: 12px; }
+.plan-line-row { align-items: flex-start; grid-template-columns: auto minmax(0, 1fr) auto; padding-top: 14px; padding-bottom: 14px; }
+.plan-line-row .row-end { align-self: center; color: var(--muted); }
+.plan-line-row .row-end svg { width: 16px; height: 16px; }
+.plan-line-tile { width: 38px; height: 38px; }
+.plan-line-tile.is-debt { background: var(--tile-debt); color: var(--glyph-debt); }
+.plan-line-tile.is-property { background: var(--tile-property); color: var(--glyph-property); }
+.plan-line-tile.is-investments { background: var(--tile-investments); color: var(--glyph-investments); }
+.plan-line-tile.is-cash { background: var(--tile-cash); color: var(--glyph-cash); }
+.plan-line-name { display: block; font-size: 13px; color: var(--muted); }
+.plan-line-text { display: block; margin-top: 2px; font-size: 15px; line-height: 1.4; }
+.timeline { margin-top: 12px; }
+.timeline-item { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 14px; padding-bottom: 16px; }
+.timeline-item:last-child { padding-bottom: 0; }
+.timeline-item::before {
+  content: ""; position: absolute; left: 7px; top: 22px; bottom: 2px; width: 2px; background: var(--hairline);
+}
+.timeline-item:last-child::before { display: none; }
+.timeline-dot { width: 12px; height: 12px; margin: 4px 2px 0; border-radius: 50%; background: var(--ring-track); }
+.timeline-item.is-done .timeline-dot { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-wash); }
+.timeline-item.is-today .timeline-dot { background: var(--ring); box-shadow: 0 0 0 5px var(--positive-wash); }
+.timeline-date { font-size: 13px; color: var(--muted); }
+.timeline-item.is-done .timeline-date { color: var(--accent-text); }
+.timeline-item.is-today .timeline-date { color: var(--positive-text); font-weight: 600; }
+.timeline-title { margin-top: 2px; font-size: 15px; }
+.timeline-chip { margin-top: 6px; }
+.timeline-chip .status { font-size: 12.5px; padding: 3px 10px 3px 8px; }
+
+/* Insights, as in the design canvas. */
+.alloc-ring { display: grid; place-items: center; margin-top: 14px; }
+.alloc-ring .donut { margin: 0; }
+.legend-rows { margin-top: 16px; }
+.legend-rows li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto 3em; align-items: center; gap: 12px;
+  min-height: 44px; border-top: 1px solid var(--hairline); font-size: 15px;
+}
+.legend-rows .legend-swatch { width: 12px; height: 12px; border-radius: 4px; }
+.legend-amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+.legend-share { text-align: right; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.hbar-list { display: grid; gap: 12px; margin-top: 16px; }
+.hbar-head { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.hbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-tag { color: var(--muted); font-weight: 400; }
+.hbar-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hbar-track { height: 10px; margin-top: 6px; border-radius: 5px; background: var(--ring-track); }
+.hbar-fill { display: block; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #6D4AFF, #A995FF); }
+.hbar.is-debt .hbar-fill { background: var(--negative); }
+
+.goal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.goal-tile {
+  width: 100%; height: 100%;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 16px 10px 14px; border-radius: 16px;
+  background: var(--panel); border: 1px solid var(--edge);
+  color: inherit; font: inherit; text-align: center; cursor: pointer;
+}
+.goal-tile:hover { background: var(--selected); }
+.goal-tile .goal-ring { margin-bottom: 2px; }
+.goal-ring-track { stroke: var(--ring-track); }
+.goal-ring-fill { stroke: var(--ring); }
+.goal-ring-pct { font-size: 15px; font-weight: 700; fill: var(--ink); font-family: var(--font); }
+.goal-tile-name { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.goal-tile-left { font-size: 13px; color: var(--muted); }
+.goal-tile .status { margin-top: 4px; font-size: 12px; }
+.goal-tile .status svg { width: 13px; height: 13px; }
+.visual-list.is-arranging .card { box-shadow: inset 0 0 0 1.5px var(--outline); }
+.pill-button.is-on { background: var(--accent); color: var(--accent-ink); }
 
 .goal-row + .goal-row { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--hairline); }
 .goal-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
@@ -1029,7 +1178,7 @@ fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 /* ================= Grouped lists (records, activity, settings) ================= */
 
 .list-group {
-  background: var(--surface);
+  background: var(--panel);
   border: 1px solid var(--edge);
   border-radius: var(--radius-panel);
   overflow: hidden;

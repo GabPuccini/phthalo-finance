@@ -174,20 +174,24 @@ await step(2, 'Load the demo data and check every chart', async () => {
     `${progress.length} bars, heights ${progress.join(', ')}px`);
 
   await tab('insights');
-  record('every chart drew', (await page.locator('#view-insights svg.chart').count()) >= 4);
+  record('every chart drew', (await page.locator('#view-insights [data-visual-id] .card-body > :not(.chart-empty)').count()) >= 4);
   record('no chart is stuck on its empty state', (await page.locator('#view-insights .chart-empty-title').count()) === 0);
   const titles = await page.locator('#view-insights .card-title').allInnerTexts();
   record('titles state a finding, not the mechanic',
     titles.every((t) => /\d|No |All |behind|ahead/.test(t)), titles.join(' | '));
-  record('marks were drawn', (await page.locator('#view-insights path.mark, #view-insights rect.mark').count()) > 20);
+  record('marks were drawn', (await page.locator('#view-insights .mark').count()) > 20);
+  record('the category ring has a legend row for each slice',
+    (await page.locator('#view-insights .alloc-ring path.mark').count()) === (await page.locator('#view-insights .legend-rows li').count()));
+  record('each goal has its own ring', (await page.locator('#view-insights .goal-tile .goal-ring').count()) === 4);
   record('every chart has a table of its numbers',
     (await page.locator('#view-insights details.table-view').count()) === 4);
 
-  // Category colours appear only on the allocation bar.
-  const fills = await page.locator('#view-insights [data-visual-id="position"] .mark').evaluateAll((els) =>
-    [...new Set(els.map((e) => e.getAttribute('fill')))]);
+  // Category colours appear only on the ring; account bars share one fill, debt its own.
+  const fills = await page.locator('#view-insights [data-visual-id="position"] .hbar-fill').evaluateAll((els) =>
+    [...new Set(els.map((e) => getComputedStyle(e).backgroundImage))]);
+  const debts = await page.locator('#view-insights [data-visual-id="position"] .hbar.is-debt').count();
   record('the account bars use one colour, with debt in red',
-    fills.length === 2 && fills.includes('var(--accent)') && fills.includes('var(--negative)'), fills.join(', '));
+    fills.length === 2 && debts >= 1, `${fills.length} fills, ${debts} debt bar(s)`);
   await page.screenshot({ path: path.join(SHOTS, '02-insights-dark.png'), fullPage: true });
   await tab('home');
   await page.evaluate(() => { window.scrollTo(0, 0); });
@@ -258,7 +262,10 @@ await step(6, 'Edit then delete a transaction', async () => {
   await goHome();
   await tab('activity');
   const before = (await state()).transactions.length;
-  await act('#view-activity [data-action="edit-tx"]');
+  // The newest entry that is not a spending entry opens the plain entry form.
+  const plain = (await state()).transactions.filter((t) => !t.spendCategoryId)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
+  await act(`#view-activity [data-action="edit-tx"][data-arg="${plain.id}"]`);
   const txId = await page.locator('form[data-form="transaction"]').getAttribute('data-arg');
   await page.fill('#tx-amount', '42.42');
   await act('form[data-form="transaction"] button[type="submit"]');
@@ -334,14 +341,18 @@ await step(8, 'Add then remove a custom account and a chart', async () => {
   await act('#sheet [data-action="toggle-visual"][data-arg="holdings"]');
   await act('#sheet [data-action="close-sheet"]');
   record('a chart can be switched on', (await page.locator('[data-visual-id="holdings"]').count()) === 1);
+  record('chart tools stay out of the way until Arrange is on',
+    (await page.locator('#view-insights [data-action="hide-visual"]').count()) === 0);
+  await act('#view-insights [data-action="arrange-insights"]');
   await act('[data-visual-id="holdings"] [data-action="hide-visual"]');
   record('and removed again', (await page.locator('[data-visual-id="holdings"]').count()) === 0);
 
   const order = () => page.locator('#view-insights [data-visual-id]').evaluateAll((els) => els.map((e) => e.dataset.visualId));
   const before = await order();
-  await act('[data-visual-id="allocation"] [data-action="move-visual"][data-dir="up"]');
+  await act(`[data-visual-id="${before[1]}"] [data-action="move-visual"][data-dir="up"]`);
   const after = await order();
-  record('charts can be reordered', before.join() !== after.join() && after[0] === 'allocation',
+  await act('#view-insights [data-action="arrange-insights"]');
+  record('charts can be reordered', before.join() !== after.join() && after[0] === before[1],
     `${before.join(' > ')}  ->  ${after.join(' > ')}`);
 
   await openAccount(custom.id);
@@ -755,10 +766,10 @@ await step('G', 'The long term plan, against real accounts', async () => {
     const status = P.planStatus(s.plan, s, window.phthalo.todayISO());
     return { status: status.today.status, diff: status.today.differencePence, purchase: status.milestones.find((m) => m.key === 'purchase') };
   });
-  const chipText = await page.locator('#view-plan .card').first().locator('.status').innerText();
+  const chipText = await page.locator('#view-plan .plan-status-card .status').first().innerText();
   const expected = { ahead: 'Ahead of plan', behind: 'Behind plan', 'on plan': 'On plan' }[engine.status];
   record('the status chip matches the engine', chipText.trim() === expected, `${chipText.trim()} (${engine.status}, ${engine.diff})`);
-  const milestoneText = await page.locator('#view-plan .list-row.is-static').allInnerTexts();
+  const milestoneText = await page.locator('#view-plan .timeline-item').allInnerTexts();
   record('the purchase milestone shows its own month', milestoneText.some((t) => /House bought/.test(t) && /October 2031/.test(t)), milestoneText.join(' | ').replace(/\n/g, ' '));
   const alert = await page.locator('#view-plan .plan-alert').allInnerTexts();
   record('the purchase card warns that the buying costs are not covered in cash', alert.some((t) => /£7,100/.test(t)), alert.join(' '));
@@ -1098,6 +1109,30 @@ await step('H', 'Spending: expenses, refunds, income and categories', async () =
   const found = await page.locator('#view-activity .list-row:visible').count();
   record('a search reaches entries that were not drawn yet', found >= 5 && await page.locator('#activity-search').evaluate((el) => document.activeElement === el), `${found} found`);
   await page.fill('#activity-search', '');
+  await pause(250);
+
+  // The account and direction chips narrow the list by the data, not just what is drawn.
+  const heads = await page.locator('#view-activity .date-head').allInnerTexts();
+  record('Activity groups entries by this week, then by month',
+    heads.length >= 2 && heads.every((h) => /^(This week|Earlier in [A-Z][a-z]+|[A-Z][a-z]+( \d{4})?)$/.test(h)), heads.slice(0, 4).join(' | '));
+  record('each Activity row shows its date under the amount',
+    /^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/.test(await page.locator('#view-activity .list-row .row-date').first().innerText()));
+  await page.selectOption('#activity-account', 'acc_bitcoin');
+  await pause(250);
+  const btc = (await state()).transactions.filter((t) => t.accountId === 'acc_bitcoin').length;
+  const btcRows = await page.locator('#view-activity .list-row .row-title').allInnerTexts();
+  record('the account chip shows one account only', btcRows.length === Math.min(btc, 80) && btcRows.every((t) => t === 'Bitcoin'),
+    `${btcRows.length} rows of ${btc}`);
+  await page.selectOption('#activity-dir', 'out');
+  await pause(250);
+  const outs = (await state()).transactions.filter((t) => t.accountId === 'acc_bitcoin' && t.direction === 'out').length;
+  const outRows = await page.locator('#view-activity .list-row').count();
+  record('and the direction chip narrows it again', outRows === Math.min(outs, 80)
+    && (outRows > 0 || await page.locator('#activity-no-match').isVisible()), `${outRows} money out`);
+  await page.selectOption('#activity-account', '');
+  await page.selectOption('#activity-dir', '');
+  await pause(250);
+  record('clearing both chips brings every entry back', (await page.locator('#view-activity .list-row').count()) === 80);
   await tab('spending');
   record('the demo fills the Spending tab', (await page.locator('#view-spending .spend-cat-row').count()) >= 4);
 

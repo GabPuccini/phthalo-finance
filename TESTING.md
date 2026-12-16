@@ -62,7 +62,7 @@ system, so they run under Node only:
 ```
 $ node tools/browser-smoke.mjs
 
-188 of 188 checks passed
+196 of 196 checks passed
 ```
 
 The site is served from the **parent** directory, so every page loads from
@@ -73,11 +73,11 @@ The site is served from the **parent** directory, so every page loads from
 | # | Step | Result |
 | --- | --- | --- |
 | 1 | First load, empty storage | **Pass.** Net worth `£0.00`, the ten default accounts, a labelled empty state on the chart and on all four Insights charts, the welcome message, no reload, clean console. |
-| 2 | Load the demo data | **Pass.** Plausible net worth, the hero line drawn, four goal progress bars visible on Home, every Insights chart drawn with a finding for a title and a table of its numbers, account bars in one colour with debt in red. |
+| 2 | Load the demo data | **Pass.** Plausible net worth, the hero line drawn, four goal progress bars visible on Home, every Insights chart drawn with a finding for a title and a table of its numbers, a legend row for every slice of the category ring, a ring for each of the four goals, account bars in one colour with debt in red. |
 | 3 | Add money to three accounts | **Pass.** Net worth moved by exactly £1,750.75 with no reload. The add button lists all ten accounts. |
 | 4 | Withdraw, including too much | **Pass.** A normal withdrawal went through. £999,999 from a few thousand warned "below zero" and kept the form open. |
 | 5 | Backdated entry | **Pass.** The line changes from the backdated day itself, not from today, and stays in strict date order. |
-| 6 | Edit then delete | **Pass.** The edit stored 4242 pence exactly; the delete removed exactly one entry. |
+| 6 | Edit then delete | **Pass.** The newest entry that is not a spending entry opened the entry form; the edit stored 4242 pence exactly; the delete removed exactly one entry. |
 | 7 | Goal maths | **Pass.** Days remaining, percentage, amount still needed and the daily, weekly and monthly rates all match sums done independently in the test, and the goal screen's ring, rates, target date and countdown show those same figures. |
 | 8 | Custom account and chart | **Pass.** Added "Premium Bonds" with its category badge, switched a chart on and off, reordered charts, then deleted the account, which named its entry count and offered an export first. |
 | 9 | Export, clear, import | **Pass.** A dated JSON file and a CSV with a row per entry. After clearing and importing, the state is byte for byte identical. A broken file was refused and nothing was half loaded. |
@@ -165,6 +165,9 @@ Step H of the browser run starts from the default accounts and checks:
   deleted;
 * with the demo data the Spending tab fills, and Activity shows the 80 most recent
   entries, more on request, and a search reaches entries not yet drawn;
+* Activity groups entries under This week, Earlier in the month, then each month, shows
+  each entry's date under its amount, and its two chips narrow the list to one account
+  and then to money out, counted against the saved entries, before clearing back to all;
 * each category is set against its usual, like for like up to today's date, with a small
   chart of six months per row and one line against the usual under the ring; choosing
   Groceries turns the monthly chart into Groceries alone with its dashed average; the
@@ -293,7 +296,7 @@ for the first version, where nine accounts could not sit 15 lightness points apa
   the card in dark mode, and 3.53 in light mode, above the 3 to 1 asked for the edge of a
   control.
 * **Category colours.** From a documented, colour vision checked palette, with a separate
-  step per theme. The allocation bar keeps one fixed order, chosen by running all 120
+  step per theme. The category ring keeps one fixed order, chosen by running all 120
   arrangements through a validator: its closest neighbours measure an OKLab difference of
   9.2 under simulated deuteranopia (8 is the target) and 19.3 with full colour vision (15
   is the floor), in both themes. No set of five hues passes when any two may touch, so the
@@ -308,6 +311,27 @@ for the first version, where nine accounts could not sit 15 lightness points apa
 * **Light mode relief.** Three category colours sit below 3 to 1 against white. The
   allocation chart carries every value in its legend and in its table view, which is the
   required relief.
+
+## The redesign, screen by screen
+
+The approved design was brought into the app screen by screen, keeping every control.
+
+* **Insights** now leads with a ring of assets by category and a row per category, the
+  accounts as gradient bars, and a ring per goal with its pace notch. The move and remove
+  buttons sit behind an Arrange button, so the charts read cleanly the rest of the time.
+  A layout still in the first release's order moves to the new one once, and a setting
+  records the move, so putting the account bars first again by hand sticks. The browser
+  run found that case: an import put the bars back second until the setting was added.
+* **Plan** opens on a card for the purchase with the month, the time left and three
+  tiles, then the status, the chart, a row per line written as a sentence, and the
+  milestones as a timeline with a marker for today. The price tile wrapped mid number at
+  390px; the tiles now size their figures to the screen.
+* **Activity** is one panel with headings by week and month, the date under each amount,
+  and chips for the account and for money in or out. The floating add button is hidden
+  there because one sits beside the search.
+
+Each screen was checked at 390px in both themes and at 1280px, with no console errors and
+no sideways scroll.
 
 ## What is not covered
 
@@ -329,7 +353,7 @@ for the first version, where nine accounts could not sit 15 lightness points apa
 ## Running the tests yourself
 
 ```sh
-node --test                      # 135 checks, nothing to install
+node --test                      # 136 checks, nothing to install
 python3 -m http.server 8000      # then open http://localhost:8000/tests.html
 ```
 

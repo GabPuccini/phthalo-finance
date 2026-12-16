@@ -364,6 +364,8 @@ function render() {
       if (el) el.hidden = view !== app.view;
     }
     document.body.classList.toggle('is-detail', app.view === 'account');
+    // Each screen wears its own glow, as in the design canvas.
+    document.body.dataset.view = app.view;
     document.querySelectorAll('.tabbar button[data-view], .settings-button').forEach((button) => {
       if (button.dataset.view === app.view) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
@@ -566,6 +568,13 @@ function renderHome() {
 
 /* ---------------- Insights ---------------- */
 
+/** The line under the Insights title: where your assets sit today. */
+function insightsLine() {
+  const { assetsPence, liabilitiesPence } = netWorthAt(app.state, todayISO());
+  if (!assetsPence && !liabilitiesPence) return 'Your accounts, once there is money in them';
+  return `Where your ${formatMoney(assetsPence)} of assets sits today`;
+}
+
 function renderInsights() {
   const host = byId('view-insights');
   const enabled = app.state.visuals.filter((v) => v.enabled && VISUAL_LIBRARY[v.id]);
@@ -580,9 +589,16 @@ function renderInsights() {
     return;
   }
 
+  const arranging = Boolean(app.arrangeInsights);
   host.innerHTML = `
-    <h2 class="page-title">Insights</h2>
-    <div class="visual-list">
+    <div class="page-head">
+      <div>
+        <h2 class="page-title">Insights</h2>
+        <p class="page-sub" data-insights-sub></p>
+      </div>
+      <button type="button" class="pill-button${arranging ? ' is-on' : ''}" data-action="arrange-insights" aria-pressed="${arranging}">${arranging ? `${icon.check}Done` : `${icon.sliders}Arrange`}</button>
+    </div>
+    <div class="visual-list${arranging ? ' is-arranging' : ''}">
       ${enabled.map((visual, index) => {
     const meta = VISUAL_LIBRARY[visual.id];
     return `
@@ -592,14 +608,14 @@ function renderInsights() {
               <h2 class="card-title">${esc(meta.name)}</h2>
               <p class="card-subtitle">${esc(meta.name)}</p>
             </div>
-            <div class="card-tools">
+            ${arranging ? `<div class="card-tools">
               <button type="button" class="icon-button" data-action="move-visual" data-arg="${esc(visual.id)}"
                       data-dir="up" ${index === 0 ? 'disabled' : ''} aria-label="Move ${esc(meta.name)} up">${icon.up}</button>
               <button type="button" class="icon-button" data-action="move-visual" data-arg="${esc(visual.id)}"
                       data-dir="down" ${index === enabled.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(meta.name)} down">${icon.down}</button>
               <button type="button" class="icon-button" data-action="hide-visual" data-arg="${esc(visual.id)}"
                       aria-label="Remove ${esc(meta.name)}">${icon.close}</button>
-            </div>
+            </div>` : ''}
           </div>
           <div class="card-body"></div>
         </article>`;
@@ -608,6 +624,7 @@ function renderInsights() {
     <div class="section-head">
       <button type="button" class="button is-block" data-action="open-gallery">${icon.sliders}Add or remove charts</button>
     </div>`;
+  host.querySelector('[data-insights-sub]').textContent = insightsLine();
 
   // Second pass: measure each card and draw at real pixel size.
   const today = todayISO();
@@ -616,6 +633,7 @@ function renderInsights() {
     const body = card.querySelector('.card-body');
     const result = renderVisual(id, { state: app.state, today, width: contentWidth(body) });
     card.querySelector('.card-title').textContent = result.title;
+    card.querySelector('.card-subtitle').textContent = result.subtitle || VISUAL_LIBRARY[id].name;
     body.innerHTML = result.body;
   });
 }
@@ -640,19 +658,51 @@ function recordRow(tx, account, { showAccount = true } = {}) {
   const amount = formatMoney(out ? -tx.amountPence : tx.amountPence, { showSign: true });
   return `
     <button type="button" class="list-row${showAccount ? '' : ' no-lead'}" data-action="edit-tx" data-arg="${esc(tx.id)}"
-            data-search="${esc(`${label} ${sub} ${amount}`.toLowerCase())}">
+            data-search="${esc(`${label} ${sub} ${amount} ${rowDate(tx.date)}`.toLowerCase())}">
       ${lead}
       <span class="row-main">
         <span class="row-title">${esc(label)}</span>
         <span class="row-sub">${esc(sub)}</span>
       </span>
-      <span class="row-end"><span class="row-amount ${out ? 'is-out' : 'is-in'}">${esc(amount)}</span></span>
+      <span class="row-end"><span class="row-amount ${out ? 'is-out' : 'is-in'}">${esc(amount)}</span>${showAccount
+    ? `<span class="row-date">${esc(rowDate(tx.date))}</span>` : ''}</span>
     </button>`;
+}
+
+/** A date as it reads under an amount: 12 Dec, with the year only when it is not this year. */
+function rowDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1];
+  return y === Number(todayISO().slice(0, 4)) ? `${d} ${month}` : `${d} ${month} ${y}`;
+}
+
+const MONTH_WORDS = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * The heading an entry sits under: this week, earlier this month, then a
+ * month at a time, with the year once it is not this year.
+ */
+function activityGroup(iso, today) {
+  const now = new Date(`${today}T12:00:00Z`);
+  const weekStart = new Date(now);
+  weekStart.setUTCDate(now.getUTCDate() - ((now.getUTCDay() + 6) % 7));
+  const startISO = weekStart.toISOString().slice(0, 10);
+  if (iso >= startISO) return 'This week';
+  const [y, m] = iso.split('-').map(Number);
+  if (iso.slice(0, 7) === today.slice(0, 7)) return `Earlier in ${MONTH_WORDS[m - 1]}`;
+  return y === Number(today.slice(0, 4)) ? MONTH_WORDS[m - 1] : `${MONTH_WORDS[m - 1]} ${y}`;
+}
+
+/** The entries the account and direction chips let through. */
+function activityTransactions() {
+  const all = sortedTransactions(app.state).slice().reverse();
+  return all.filter((tx) => (!app.activityAccount || tx.accountId === app.activityAccount)
+    && (!app.activityDir || tx.direction === app.activityDir));
 }
 
 function renderActivity() {
   const host = byId('view-activity');
-  const accounts = new Map(app.state.accounts.map((a) => [a.id, a]));
   const txs = sortedTransactions(app.state).slice().reverse();
 
   if (!txs.length) {
@@ -665,17 +715,49 @@ function renderActivity() {
     return;
   }
 
+  // The account chip lists every account with an entry, live ones first.
+  const withEntries = new Set(txs.map((tx) => tx.accountId));
+  const choices = app.state.accounts.filter((a) => withEntries.has(a.id))
+    .sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)) || a.name.localeCompare(b.name));
+  if (app.activityAccount && !choices.some((a) => a.id === app.activityAccount)) app.activityAccount = '';
+  const dirs = [['', 'In and out'], ['in', 'Money in'], ['out', 'Money out']];
+
   host.innerHTML = `
-    <h2 class="page-title">Activity</h2>
-    <label class="search">
-      <span class="visually-hidden">Search entries</span>
-      ${icon.search}
-      <input class="search-input" id="activity-search" type="search" placeholder="Search entries and notes"
-             autocomplete="off" spellcheck="false" data-input="activity-search" value="${esc(app.activityQuery || '')}">
-    </label>
+    <div class="page-head">
+      <div>
+        <h2 class="page-title">Activity</h2>
+        <p class="page-sub">${esc(`${txs.length} ${txs.length === 1 ? 'entry' : 'entries'} on every account, newest first`)}</p>
+      </div>
+    </div>
+    <div class="search-row">
+      <label class="search">
+        <span class="visually-hidden">Search entries</span>
+        ${icon.search}
+        <input class="search-input" id="activity-search" type="search" placeholder="Search entries and notes"
+               autocomplete="off" spellcheck="false" data-input="activity-search" value="${esc(app.activityQuery || '')}">
+      </label>
+      <button type="button" class="search-add" data-action="fab" aria-label="Add an entry">${icon.plus}</button>
+    </div>
+    <div class="filter-row">
+      <span class="chip-select has-icon">
+        ${icon.grid}
+        <label class="visually-hidden" for="activity-account">Show the account</label>
+        <select id="activity-account" data-change="activity-account">
+          <option value="">All accounts</option>
+          ${choices.map((a) => `<option value="${esc(a.id)}"${a.id === app.activityAccount ? ' selected' : ''}>${esc(a.archived ? `${a.name}, archived` : a.name)}</option>`).join('')}
+        </select>
+      </span>
+      <span class="chip-select has-icon">
+        ${icon.inOut}
+        <label class="visually-hidden" for="activity-dir">Show money in or out</label>
+        <select id="activity-dir" data-change="activity-dir">
+          ${dirs.map(([v, w]) => `<option value="${v}"${v === (app.activityDir || '') ? ' selected' : ''}>${w}</option>`).join('')}
+        </select>
+      </span>
+    </div>
     <div id="activity-list"></div>
     <p class="no-match" id="activity-no-match" hidden>No entry matches that.</p>`;
-  renderActivityList(txs, accounts);
+  renderActivityList();
 }
 
 /*
@@ -684,23 +766,26 @@ function renderActivity() {
  */
 const ACTIVITY_PAGE = 80;
 
-function renderActivityList(txs = sortedTransactions(app.state).slice().reverse(),
+function renderActivityList(txs = activityTransactions(),
   accounts = new Map(app.state.accounts.map((a) => [a.id, a]))) {
   const holder = byId('activity-list');
   if (!holder) return;
   const searching = Boolean((app.activityQuery || '').trim());
   const limit = searching ? txs.length : Math.max(ACTIVITY_PAGE, app.activityLimit || ACTIVITY_PAGE);
   const shown = txs.slice(0, limit);
+  const today = todayISO();
   const groups = new Map();
   for (const tx of shown) {
-    if (!groups.has(tx.date)) groups.set(tx.date, []);
-    groups.get(tx.date).push(tx);
+    const key = activityGroup(tx.date, today);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(tx);
   }
   const more = txs.length - shown.length;
   holder.innerHTML = `
-    ${Array.from(groups.entries()).map(([date, list]) => `
-      <h3 class="date-head">${esc(longDate(date))}</h3>
+    ${shown.length ? `<section class="activity-panel">${Array.from(groups.entries()).map(([title, list]) => `
+      <h3 class="date-head">${esc(title)}</h3>
       <div class="list-group">${list.map((tx) => recordRow(tx, accounts.get(tx.accountId))).join('')}</div>`).join('')}
+    </section>` : ''}
     ${more > 0 ? `<p class="list-more"><button type="button" class="button is-small" data-action="activity-more">
       Show older entries</button><span class="section-note">${esc(`${shown.length} of ${txs.length} shown`)}</span></p>` : ''}`;
   holder.dataset.all = String(more === 0);
@@ -724,6 +809,8 @@ function applyActivityFilter() {
     if (head && head.classList.contains('date-head')) head.hidden = inGroup === 0;
     shown += inGroup;
   });
+  const panel = host.querySelector('.activity-panel');
+  if (panel) panel.hidden = shown === 0;
   const none = byId('activity-no-match');
   if (none) none.hidden = shown > 0;
 }
@@ -1622,6 +1709,105 @@ function renderPlan() {
   }
 }
 
+const YEAR_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+function yearsWord(n) { return YEAR_WORDS[n] || String(n); }
+
+/** The colour family of a plan line's tile, matching the account categories. */
+function lineTone(line) {
+  if (line.kind === 'debt') return 'debt';
+  if (line.lisa) return 'property';
+  return line.growthPct ? 'investments' : 'cash';
+}
+
+/** When a monthly amount starts or ends, in words. */
+function whenWords(plan, cond) {
+  if (Number.isFinite(cond)) return monthText(cond);
+  if (cond && cond.type === 'purchase') return 'the purchase';
+  if (cond && cond.type === 'cleared') return `${lineName(plan, cond.line)} is cleared`;
+  return '';
+}
+
+/** A plan line in one sentence, as in the design: what goes in and when. */
+function lineSentence(plan, line) {
+  if (line.kind === 'debt') {
+    return `${pounds(line.startPence)} at ${line.aprPct}%, ${pounds(line.paymentPence)} a month`;
+  }
+  const parts = [];
+  const last = line.phases.length - 1;
+  line.phases.forEach((phase, i) => {
+    const amount = line.lisa && phase.amountPence * 12 >= 400000 ? 'the £4,000 limit' : `${pounds(phase.amountPence)} a month`;
+    const from = phase.start !== undefined && phase.start !== null ? whenWords(plan, phase.start) : '';
+    parts.push(`${i > 0 && i === last ? 'then ' : ''}${amount}${from ? ` from ${from}` : ''}`);
+  });
+  const caps = [...new Set(line.phases.map((p) => p.capPence).filter(Number.isFinite))];
+  if (caps.length) parts.push(`up to ${caps.map((c) => pounds(c)).join(', then ')}`);
+  if (!parts.length) parts.push(`${pounds(line.startPence)}, nothing added each month`);
+  if (line.growthPct) parts.push(`growing ${line.growthPct}% a year`);
+  return parts.join(', ');
+}
+
+/** The purchase, large, at the top of the plan: when, how far away, and the three numbers that matter. */
+function planHero(plan, status, compare) {
+  if (!plan.purchase) return '';
+  const forecastBuy = compare && status.forecast ? status.forecast.purchase : null;
+  const bought = forecastBuy || status.baseline.purchase;
+  if (!bought) return '';
+  const away = bought.index - status.nowIndex;
+  const when = away > 0 ? `${spanText(away)} away` : away === 0 ? 'This month' : 'Bought';
+  return `
+    <section class="card plan-hero">
+      <div class="plan-hero-head">
+        <span class="plan-hero-tile">${categoryGlyph('property')}</span>
+        <div>
+          <p class="plan-hero-kicker">${forecastBuy ? 'Buy the house in' : 'The plan buys the house in'}</p>
+          <p class="plan-hero-when">${esc(monthText(bought.index))}</p>
+        </div>
+      </div>
+      <p class="plan-hero-away"><span>${esc(when)}</span></p>
+      <div class="plan-hero-stats">
+        <div><p>Price</p><p>${esc(pounds(bought.pricePence))}</p></div>
+        <div><p>${esc(`Deposit, ${Math.round(bought.depositPct)}%`)}</p><p>${esc(pounds(bought.depositPence))}</p></div>
+        <div><p>Costs</p><p>${esc(pounds(bought.costsPence))}</p></div>
+      </div>
+    </section>`;
+}
+
+/**
+ * The milestones as a timeline: the start, what is done, a marker for
+ * today, then what comes next, each with its own month and status chip.
+ */
+function planTimeline(plan, status, compare) {
+  if (!status.milestones.length) return '';
+  const startIndex = status.baseline.startIndex;
+  const at = (m) => {
+    if (m.done) return m.planIndex === null ? -Infinity : m.planIndex;
+    const i = compare ? m.forecastIndex : m.planIndex;
+    return i === null ? Infinity : i;
+  };
+  const items = status.milestones.map((m) => ({ m, at: at(m) })).sort((a, b) => a.at - b.at);
+  const node = (state, date, title, extra = '') => `
+      <li class="timeline-item is-${state}">
+        <span class="timeline-dot" aria-hidden="true"></span>
+        <div class="timeline-body"><p class="timeline-date">${esc(date)}</p><p class="timeline-title">${esc(title)}</p>${extra}</div>
+      </li>`;
+  const out = [node(status.nowIndex >= startIndex ? 'done' : 'next', monthText(startIndex), 'The plan starts')];
+  let placedToday = status.nowIndex < startIndex;
+  for (const { m, at: when } of items) {
+    if (!placedToday && !m.done && when > status.nowIndex) {
+      out.push(node('today', 'Today', `You are here, ${spanText(Math.max(0, status.nowIndex - startIndex))} in`));
+      placedToday = true;
+    }
+    const words = milestoneWords(m, compare);
+    out.push(node(m.done ? 'done' : 'next', words.sub, m.title, `<p class="timeline-chip">${chip(words.chip)}</p>`));
+  }
+  if (!placedToday) out.push(node('today', 'Today', `You are here, ${spanText(Math.max(0, status.nowIndex - startIndex))} in`));
+  return `<article class="card">
+      <h2 class="card-title">Milestones</h2>
+      <ol class="timeline">${out.join('')}</ol>
+    </article>`;
+}
+
 function drawPlan(host, plan) {
   const today = todayISO();
   const status = P.planStatus(plan, app.state, today);
@@ -1667,20 +1853,23 @@ function drawPlan(host, plan) {
       ${status.outside.length ? `<p class="chart-note">${esc(`Not in the plan: ${status.outside.map((a) => `${a.name} ${pounds(a.debt ? -a.valuePence : a.valuePence)}`).join(', ')}.`)}</p>` : ''}
     </article>` : '';
 
-  const milestones = status.milestones.map((m) => {
-    const words = milestoneWords(m, compare);
-    return `<div class="list-row no-lead is-static">
-      <span class="row-main"><span class="row-title">${esc(m.title)}</span><span class="row-sub">${esc(words.sub)}</span></span>
-      <span class="row-end">${chip(words.chip)}</span>
-    </div>`;
-  }).join('');
+  const milestones = planTimeline(plan, status, compare);
 
   host.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2 class="page-title">${esc(plan.name)}</h2>
+        <p class="page-sub">${esc(`A ${yearsWord(plan.years)} year plan, worked out month by month`)}</p>
+      </div>
+      <button type="button" class="pill-button" data-action="plan-settings" aria-label="Edit the plan's name, start and length">${icon.edit}Edit</button>
+    </div>
     <div class="plan-layout">
       <div class="plan-main">
-        <article class="card">
+        ${planHero(plan, status, compare)}
+
+        <article class="card plan-status-card">
           <div class="card-head">
-            <div><h2 class="card-title">${esc(plan.name)}</h2>
+            <div><h2 class="card-title">Against the plan today</h2>
               <p class="card-subtitle">${esc(`${monthText(startIndex)} to ${monthText(endIndex)}`)}</p></div>
             ${chip(PLAN_CHIPS[t.status])}
           </div>
@@ -1693,17 +1882,23 @@ function drawPlan(host, plan) {
         <article class="card" id="plan-chart-card">
           <div class="card-head"><div>
             <h2 class="card-title">${esc(title)}</h2>
-            <p class="card-subtitle">Net worth, counting the house at its value less the mortgage</p>
+            <p class="card-subtitle">Plan against real money: net worth, counting the house at its value less the mortgage</p>
           </div></div>
           ${plan.lines.length ? `<p class="hero-readout" data-readout data-default="Touch the chart to read any month" style="margin-top:0">Touch the chart to read any month</p>
           <div data-scrub id="plan-chart"></div>
           ${planTable(tableRows)}` : '<div class="chart-empty"><p class="chart-empty-title">Nothing in the plan yet</p><p class="chart-empty-hint">Add a line below for each pot of money or debt.</p></div>'}
         </article>
 
-        ${status.milestones.length ? `<article class="card">
-          <h2 class="card-title">Milestones</h2>
-          <div class="list-group is-inset is-wrapping" style="margin-top:8px">${milestones}</div>
-        </article>` : ''}
+        ${plan.lines.length ? `<div class="list-group plan-lines" aria-label="The lines of the plan">
+          ${plan.lines.map((line) => `
+          <button type="button" class="list-row plan-line-row" data-action="plan-line" data-arg="${esc(line.id)}">
+            <span class="row-icon plan-line-tile is-${lineTone(line)}">${lineGlyph(line)}</span>
+            <span class="row-main"><span class="plan-line-name">${esc(line.name)}</span><span class="plan-line-text">${esc(lineSentence(plan, line))}</span></span>
+            <span class="row-end">${icon.chevron}</span>
+          </button>`).join('')}
+        </div>` : ''}
+
+        ${milestones}
 
         ${plan.purchase ? purchaseCard(plan, status, compare) : ''}
       </div>
@@ -1714,7 +1909,6 @@ function drawPlan(host, plan) {
         <div class="section-head"><h2 class="section-title">Assumptions</h2></div>
         <div class="list-group is-wrapping">
           ${settingsRow({ action: 'plan-settings', glyph: icon.edit, title: 'Name, start and length', sub: `${monthText(startIndex)}, ${plan.years} years` })}
-          ${plan.lines.map((line) => settingsRow({ action: 'plan-line', arg: line.id, glyph: lineGlyph(line), title: line.name, sub: lineSummary(line) })).join('')}
           ${settingsRow({ action: 'plan-line', glyph: icon.plus, title: 'Add a line', sub: 'A pot of money or a debt' })}
           ${settingsRow({ action: 'plan-purchase', glyph: categoryGlyph('property'), title: plan.purchase ? 'House purchase' : 'Add a house purchase',
     sub: plan.purchase ? `${monthLabel(plan.purchase.month)}, ${pounds(plan.purchase.pricePence)}` : 'A deposit, a mortgage and the buying costs' })}
@@ -3417,6 +3611,7 @@ const ACTIONS = {
   'add-account'() { accountForm(null); },
   'edit-account'(el) { accountForm(el.dataset.arg); },
   'open-account'(el) { openAccount(el.dataset.arg); },
+  'arrange-insights'() { app.arrangeInsights = !app.arrangeInsights; render(); },
   'edit-goal'(el) { goalForm(el.dataset.arg); },
   'toggle-archived-list'() { app.showArchived = !app.showArchived; render(); },
 
@@ -3773,6 +3968,10 @@ document.addEventListener('change', (event) => {
   if (el.dataset.change === 'home-filter') {
     app.homeCategory = el.value;
     applyHomeFilter();
+  } else if (el.dataset.change === 'activity-account' || el.dataset.change === 'activity-dir') {
+    app[el.dataset.change === 'activity-account' ? 'activityAccount' : 'activityDir'] = el.value;
+    app.activityLimit = ACTIVITY_PAGE;
+    renderActivityList();
   } else if (el.dataset.change === 'plan-year') {
     app.planYear = Number(el.value);
     render();

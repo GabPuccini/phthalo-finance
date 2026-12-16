@@ -1498,14 +1498,16 @@ export function spendCategoryProblems(list) {
  * that entry dropped when it loads.
  */
 export const DEFAULT_VISUALS = [
-  { id: 'position', enabled: true },
   { id: 'allocation', enabled: true },
+  { id: 'position', enabled: true },
   { id: 'goals', enabled: true },
   { id: 'contributions', enabled: true },
   { id: 'monthlyNet', enabled: false },
   { id: 'holdings', enabled: false },
   { id: 'categoryTotals', enabled: false }
 ];
+
+const FIRST_VISUAL_ORDER = ['position', 'allocation', 'goals', 'contributions', 'monthlyNet', 'holdings', 'categoryTotals'];
 
 export const VISUAL_LIBRARY = {
   position: { name: 'Combined position', blurb: 'Every account as a bar, largest first, with debt below the line.' },
@@ -1560,6 +1562,14 @@ export function normaliseState(state, todayISO) {
   out.visuals = Array.from(known.values())
     .sort((a, b) => a.order - b.order)
     .map((v, i) => ({ ...v, order: i }));
+  // The redesign leads with the category ring. A layout still in the first
+  // release's order moves to the new one once; the setting records that it
+  // has, so an owner who later puts the bars first keeps that choice.
+  const layoutDone = (state.settings || {}).insightsLayout === 2;
+  if (!layoutDone && out.visuals.map((v) => v.id).join() === FIRST_VISUAL_ORDER.join()) {
+    [out.visuals[0], out.visuals[1]] = [{ ...out.visuals[1], order: 0 }, { ...out.visuals[0], order: 1 }];
+  }
+  out.settings.insightsLayout = 2;
 
   out.accounts = out.accounts.map((account, i) => canonicalAccount(account, i));
   out.transactions = out.transactions.map((tx) => canonicalTransaction(tx));

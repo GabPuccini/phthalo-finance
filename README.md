@@ -136,12 +136,20 @@ files are plain JSON and importing one restores everything exactly.
   add button opens a short form: amount, a category picked from a grid of tiles, the
   account it was paid from, the date and an optional note. Tick Refund to record money
   coming back in a spending category.
-* **Insights.** The analysis charts, which you can switch on and off and reorder.
+* **Insights.** The analysis charts, led by a ring of your assets by category with a
+  row per category giving its amount and share. Every account follows as a bar, largest
+  first, with debt marked as owed, then a ring for each goal with a notch for where you
+  should be today. Tap Arrange to move or remove charts, and Add or remove charts at the
+  bottom to switch others on.
 * **Plan.** A long term plan, worked out month by month and checked against your real
-  accounts. See the next section.
-* **Activity.** Every entry across every account, newest first, with a search box that
-  matches account names, notes, categories and amounts. The 80 most recent show at once,
-  with a button for older ones; a search always looks through everything.
+  accounts. It opens on the purchase: the month, how long until then, and the price,
+  deposit and costs. See the next section.
+* **Activity.** Every entry across every account in one panel, grouped as this week,
+  earlier this month, then month by month, with each entry's date under its amount. Two
+  chips show one account, or only money in or out, and the search box matches account
+  names, notes, categories, amounts and dates. The 80 most recent show at once, with a
+  button for older ones; a search always looks through everything. The add button sits
+  beside the search here.
 * **Settings.** A card at the top says when a backup was last exported, then the
   spending categories, backup, theme, price and sample data controls. On a phone it is
   reached from the gear in the header, which leaves room for five tabs along the bottom.
@@ -221,8 +229,9 @@ empty loan account is never read as a loan paid off. The screen then shows:
 * whether your linked accounts are ahead of, behind or on the plan today;
 * a chart of the plan, where you have actually been, and a forecast that runs the same
   rules from next month starting from your real balances;
-* each milestone, such as a loan paid off or a pot filled, with its planned month and
-  the month the forecast now gives it;
+* every line in a sentence, such as £200 a month, then the £4,000 limit from April 2028;
+* each milestone on a timeline, such as a loan paid off or a pot filled, with its planned
+  month, the month the forecast now gives it, and a marker for where you are today;
 * the purchase as it now stands, with a warning when the cash will not cover it;
 * every line at the end of any plan year, against the forecast.
 
@@ -236,7 +245,8 @@ black background with a soft violet glow, rounded panels with a fine light edge,
 boxes with a clear grey outline, a violet outlined search box, round icon buttons, a
 lavender Edit pill and crisp white text. One accent colour, a bright violet, is used for
 everything you can tap and for any chart that has a single series: the net worth line,
-the progress bars and the account bars. Goal rings on an account are teal. A light theme
+the progress bars and the account bars, which fade from violet to lavender. Goal rings,
+on an account and on Insights, are teal. Each screen has its own soft glow at the top. A light theme
 mirrors it all. The app follows your phone's setting, and uses dark when there is none.
 
 The category tiles are rounded squares tinted with the category, with the glyph in a
@@ -251,12 +261,12 @@ Colour does one job in each place it appears, and means the same thing everywher
   behind. Teal is the text colour for a gain, green the bar for money in. Red is also the
   debt.
 * **Five category colours** (orange crypto, teal property savings, blue investments,
-  amber precious metals, pink cash) appear only on the allocation bars and on the
+  amber precious metals, pink cash) appear only on the category ring and on the
   tile beside each account, so a colour always means a category.
 
 None of that was picked by eye. Every text colour was measured against every background
 it sits on in both themes and reaches WCAG AA, 4.5 to 1. The category colours come from a
-documented palette that was run through a colour vision check, and the allocation bar
+documented palette that was run through a colour vision check, and the category ring
 keeps them in one fixed order, chosen because every pair of neighbours stays apart for
 people with colour blindness as well as full colour vision. `TESTING.md` has the numbers,
 and a test fails if `styles.css` ever drifts from the colours that were measured.

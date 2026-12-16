@@ -236,37 +236,50 @@ function annulusPath(cx, cy, outer, inner, a0, a1) {
  * surface colour separates them. The list under the chart carries every
  * name and number, so nothing depends on telling colours apart.
  */
+/**
+ * The marks of a ring: segments in the order given, each { value, colour,
+ * tipValue, tipLabel }, a 2px surface gap between them, a whole ring for a
+ * single segment and an empty track when there is nothing to show.
+ */
+function ringMarks(segments, cx, cy, outer, inner) {
+  const shown = segments.filter((seg) => seg.value > 0);
+  const total = shown.reduce((n, seg) => n + seg.value, 0);
+  if (!total) {
+    return `<circle cx="${cx}" cy="${cy}" r="${(outer + inner) / 2}" fill="none" stroke="var(--ring-track)" stroke-width="${outer - inner}"/>`;
+  }
+  if (shown.length === 1) {
+    const seg = shown[0];
+    return `<path class="mark" d="${annulusPath(cx, cy, outer, inner, 0, Math.PI)}${annulusPath(cx, cy, outer, inner, Math.PI, Math.PI * 2 - 1e-6)}"
+      fill="${seg.colour}" ${tip(seg.tipValue, seg.tipLabel)}/>`;
+  }
+  let angle = 0;
+  return shown.map((seg) => {
+    const sweep = (seg.value / total) * Math.PI * 2;
+    const path = annulusPath(cx, cy, outer, inner, angle, angle + sweep);
+    angle += sweep;
+    return `<path class="mark donut-mark" d="${path}" fill="${seg.colour}" ${tip(seg.tipValue, seg.tipLabel)}/>`;
+  }).join('');
+}
+
+function ringFrame({ size, label, marks, value, sub, kicker = '' }) {
+  return `<div class="donut" style="width:${size}px;height:${size}px">
+      ${svgOpen(size, size, label)}${marks}</svg>
+      <div class="donut-centre">${kicker ? `<span class="donut-sub">${esc(kicker)}</span>` : ''}<span class="donut-value">${esc(value)}</span>${sub ? `<span class="donut-sub">${esc(sub)}</span>` : ''}</div>
+    </div>`;
+}
+
 export function donutChart({ rows, order, size = 216, label, value, sub }) {
   const total = rows.reduce((n, r) => n + r.pence, 0);
-  const cx = size / 2;
-  const cy = size / 2;
   const outer = size / 2 - 2;
   const inner = outer - Math.max(18, Math.round(size * 0.12));
   const rank = new Map(order.map((id, i) => [id, i]));
-  const shown = rows.filter((r) => r.pence > 0)
-    .sort((a, b) => (rank.get(a.category.id) ?? 999) - (rank.get(b.category.id) ?? 999));
-  let marks = '';
-  if (!total || !shown.length) {
-    marks = `<circle cx="${cx}" cy="${cy}" r="${(outer + inner) / 2}" fill="none" stroke="var(--ring-track)" stroke-width="${outer - inner}"/>`;
-  } else if (shown.length === 1) {
-    const r = shown[0];
-    marks = `<path class="mark" d="${annulusPath(cx, cy, outer, inner, 0, Math.PI)}${annulusPath(cx, cy, outer, inner, Math.PI, Math.PI * 2 - 1e-6)}"
-      fill="${spendColour(r.category.slot)}" ${tip(formatMoney(r.pence), `${r.category.name}, 100%`)}/>`;
-  } else {
-    let angle = 0;
-    marks = shown.map((r) => {
-      const sweep = (r.pence / total) * Math.PI * 2;
-      const path = annulusPath(cx, cy, outer, inner, angle, angle + sweep);
-      angle += sweep;
-      const pct = Math.round((r.pence / total) * 100);
-      return `<path class="mark donut-mark" d="${path}" fill="${spendColour(r.category.slot)}"
-        ${tip(formatMoney(r.pence), `${r.category.name}, ${pct < 1 ? 'under 1' : pct}%`)}/>`;
-    }).join('');
-  }
-  return `<div class="donut" style="width:${size}px;height:${size}px">
-      ${svgOpen(size, size, label)}${marks}</svg>
-      <div class="donut-centre"><span class="donut-value">${esc(value)}</span><span class="donut-sub">${esc(sub)}</span></div>
-    </div>`;
+  const segments = rows.filter((r) => r.pence > 0)
+    .sort((a, b) => (rank.get(a.category.id) ?? 999) - (rank.get(b.category.id) ?? 999))
+    .map((r) => {
+      const pct = total ? Math.round((r.pence / total) * 100) : 0;
+      return { value: r.pence, colour: spendColour(r.category.slot), tipValue: formatMoney(r.pence), tipLabel: `${r.category.name}, ${pct < 1 ? 'under 1' : pct}%` };
+    });
+  return ringFrame({ size, label, marks: ringMarks(segments, size / 2, size / 2, outer, inner), value, sub });
 }
 
 /* ------------------------------------------------------------------ */
@@ -483,46 +496,29 @@ export function heroBlock({ state, today, width }) {
 /* Insights visuals                                                    */
 /* ------------------------------------------------------------------ */
 
-export function positionVisual({ state, today, width }) {
+export function positionVisual({ state, today }) {
   const rows = positionSeries(state, today).filter((r) => r.magnitudePence > 0);
   if (!rows.length) {
     return { title: positionTitle([]), body: emptyChart('No balances yet', 'Add money to an account to see it here.') };
   }
-
-  const rowHeight = 46;
-  const barH = 12;
-  const height = rows.length * rowHeight;
-  const maxAsset = Math.max(0, ...rows.map((r) => (r.valuePence > 0 ? r.valuePence : 0)));
-  const maxDebt = Math.max(0, ...rows.map((r) => (r.valuePence < 0 ? -r.valuePence : 0)));
-  const total = (maxAsset + maxDebt) || 1;
-  const plotW = width - 2;
-  // Bars grow from one baseline. It sits far enough right to give any debt
-  // room to run the other way.
-  const zeroX = 1 + (maxDebt / total) * plotW;
-  const length = (pence) => (Math.abs(pence) / total) * plotW;
-
-  const marks = rows.map((row, i) => {
-    const top = i * rowHeight;
+  // Each account on its own track, largest first, in the violet of the
+  // design; a debt keeps its own row in red so it is never mistaken for money held.
+  const largest = Math.max(1, ...rows.map((r) => Math.abs(r.valuePence)));
+  const bars = rows.map((row) => {
     const isDebt = row.valuePence < 0;
     const value = formatMoney(row.valuePence);
-    const w = Math.max(2, length(row.valuePence));
-    const path = isDebt ? hBarPath(zeroX - w, top + 24, w, barH, 'left') : hBarPath(zeroX, top + 24, w, barH, 'right');
+    const width = Math.max(1.5, (Math.abs(row.valuePence) / largest) * 100);
     const detail = row.type === 'quantity' ? `${formatUnits(row.unitsE8, 6)} ${row.unit || 'units'} at ${formatMoney(row.pricePence)}` : row.category;
     return `
-      <text class="bar-name" x="1" y="${top + 15}">${esc(trimTo(row.name, 13.5, plotW - textWidth(value, 13.5) - 16, true))}</text>
-      <text class="bar-value${isDebt ? ' is-negative' : ''}" x="${plotW}" y="${top + 15}" text-anchor="end">${esc(value)}</text>
-      <path class="mark" d="${path}" fill="${isDebt ? 'var(--negative)' : 'var(--accent)'}" ${tip(value, `${row.name}, ${detail}`)}/>`;
+      <li class="hbar${isDebt ? ' is-debt' : ''}">
+        <div class="hbar-head"><span class="hbar-name">${esc(row.name)}${isDebt ? ' <span class="hbar-tag">owed</span>' : ''}</span><span class="hbar-value${isDebt ? ' is-negative' : ''}">${esc(value)}</span></div>
+        <div class="hbar-track"><span class="mark hbar-fill" style="width:${width.toFixed(1)}%" ${tip(value, `${row.name}, ${detail}`)}></span></div>
+      </li>`;
   }).join('');
-
-  const body = `${svgOpen(width, height, 'Every account by value, largest first, with debt to the left of the baseline')}
-      ${marks}
-      <line class="baseline" x1="${zeroX.toFixed(1)}" x2="${zeroX.toFixed(1)}" y1="20" y2="${height - 6}"/>
-    </svg>
-    ${maxDebt > 0 ? '<p class="chart-note">Debt runs to the left of the baseline, in red.</p>' : ''}
+  const body = `<ul class="hbar-list" role="list" aria-label="Every account by value, largest first">${bars}</ul>
     ${tableView('Every account by value', ['Account', 'Category', 'Value'],
     rows.map((r) => [r.name, r.category, formatMoney(r.valuePence)]))}`;
-
-  return { title: positionTitle(rows), body };
+  return { title: positionTitle(rows), subtitle: 'Every account, largest first', body };
 }
 
 export function allocationVisual({ state, today, width }) {
@@ -531,35 +527,36 @@ export function allocationVisual({ state, today, width }) {
   if (!rows.length) {
     return { title: allocationTitle([]), body: emptyChart('Nothing to allocate yet', 'Add money to an account to see the split.') };
   }
-
-  const barH = 22;
-  const gap = 2;
-  const plotW = width;
-  const usable = plotW - gap * (rows.length - 1);
-  const clip = uid('clip');
-  let cursor = 0;
-  const segments = rows.map((row, i) => {
-    const w = Math.max(2, row.fraction * usable);
-    const x = cursor;
-    cursor += w + gap;
-    const pct = `${Math.round(row.fraction * 100)}%`;
-    // The last segment takes up any rounding slack so the bar ends flush.
-    const segW = i === rows.length - 1 ? Math.max(2, plotW - x) : w;
-    return `<rect class="mark" x="${x.toFixed(1)}" y="0" width="${segW.toFixed(1)}" height="${barH}"
-      fill="var(--cat-${row.key})" ${tip(`${pct}, ${formatMoney(row.valuePence)}`, row.name)}/>`;
-  }).join('');
-
-  // Segments sit in one fixed, colour checked order, so only checked
-  // neighbours ever touch. Labels go in the legend, never inside a segment.
-  const body = `${svgOpen(width, barH, 'Share of assets in each category')}
-      <defs><clipPath id="${clip}"><rect x="0" y="0" width="${plotW}" height="${barH}" rx="6"/></clipPath></defs>
-      <g clip-path="url(#${clip})">${segments}</g>
-    </svg>
-    ${legend(rows.map((r) => ({ name: r.name, value: `${Math.round(r.fraction * 100)}%`, colour: `var(--cat-${r.key})` })))}
+  const total = rows.reduce((n, r) => n + r.valuePence, 0);
+  const size = Math.max(160, Math.min(200, width - 40));
+  const outer = size / 2 - 2;
+  const inner = outer - Math.round(size * 0.11);
+  // The ring keeps the one fixed, colour checked order, so only checked
+  // neighbours ever touch. The rows beneath carry every name and number,
+  // largest first, so nothing depends on telling colours apart.
+  const segments = rows.map((r) => ({
+    value: r.valuePence,
+    colour: `var(--cat-${r.key})`,
+    tipValue: `${Math.round(r.fraction * 100)}%, ${formatMoney(r.valuePence)}`,
+    tipLabel: r.name
+  }));
+  const ring = ringFrame({
+    size,
+    label: `Share of assets in each category: ${rows.map((r) => `${r.name} ${Math.round(r.fraction * 100)} percent`).join(', ')}`,
+    marks: ringMarks(segments, size / 2, size / 2, outer, inner),
+    kicker: 'Assets',
+    value: formatMoney(total, { showPence: false })
+  });
+  const legendRows = rows.slice().sort((a, b) => b.valuePence - a.valuePence).map((r) => `
+      <li><span class="legend-swatch" style="background:var(--cat-${r.key})"></span>
+        <span class="legend-name">${esc(r.name)}</span>
+        <span class="legend-amount">${esc(formatMoney(r.valuePence))}</span>
+        <span class="legend-share">${Math.round(r.fraction * 100)}%</span></li>`).join('');
+  const body = `<div class="alloc-ring">${ring}</div>
+    <ul class="legend-rows">${legendRows}</ul>
     ${tableView('Share of assets in each category', ['Category', 'Share', 'Value'],
     rows.map((r) => [r.name, `${(r.fraction * 100).toFixed(1)}%`, formatMoney(r.valuePence)]))}`;
-
-  return { title: allocationTitle(all), body };
+  return { title: allocationTitle(all), subtitle: 'By category', body };
 }
 
 const STATUS_LABELS = {
@@ -578,22 +575,37 @@ export function statusChip(status) {
   return `<span class="status ${s.tone}">${icon[s.glyph]}${esc(s.text)}</span>`;
 }
 
-function bulletBar(width, progress) {
-  const h = 10;
-  const top = 6;
-  const fill = Math.max(0, Math.min(1, progress.fraction)) * width;
-  const pace = progress.pace && !progress.reached
-    ? Math.max(1, Math.min(width - 1, progress.pace.elapsedFraction * width)) : null;
-  return `${svgOpen(width, h + top * 2, `${Math.round(progress.percent)} percent of the target`)}
-    <rect class="goal-track" x="0" y="${top}" width="${width}" height="${h}" rx="${h / 2}"/>
-    ${fill > 0 ? `<path d="${hBarPath(0, top, Math.max(fill, h / 2), h, 'right')}" fill="var(--accent)"/>` : ''}
-    ${pace === null ? '' : `
-      <line class="pace-halo" x1="${pace.toFixed(1)}" x2="${pace.toFixed(1)}" y1="2" y2="${h + top * 2 - 2}"/>
-      <line class="pace-marker" x1="${pace.toFixed(1)}" x2="${pace.toFixed(1)}" y1="2" y2="${h + top * 2 - 2}"/>`}
+/**
+ * A goal's ring: teal progress on a track, the percentage in the middle,
+ * and a small notch on the track at where a straight line from the start
+ * of the goal to its date says you should be today.
+ */
+function goalRing(progress, label) {
+  const size = 76;
+  const r = 30;
+  const c = 2 * Math.PI * r;
+  const shown = Math.max(0, Math.min(1, progress.fraction));
+  const pct = progress.exceeded ? `${Math.round(progress.rawPercent)}%` : `${Math.round(progress.percent)}%`;
+  let pace = '';
+  if (progress.pace && !progress.reached) {
+    const a = Math.max(0, Math.min(1, progress.pace.elapsedFraction)) * Math.PI * 2;
+    const x1 = 38 + (r - 7) * Math.sin(a);
+    const y1 = 38 - (r - 7) * Math.cos(a);
+    const x2 = 38 + (r + 7) * Math.sin(a);
+    const y2 = 38 - (r + 7) * Math.cos(a);
+    pace = `<line class="pace-halo" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>
+      <line class="pace-marker" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+  }
+  return `<svg class="chart goal-ring" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="${esc(label)}">
+    <circle cx="38" cy="38" r="${r}" fill="none" class="goal-ring-track" stroke-width="6"/>
+    ${shown > 0 ? `<circle class="mark goal-ring-fill" cx="38" cy="38" r="${r}" fill="none" stroke-width="6" stroke-linecap="round"
+      stroke-dasharray="${(c * shown).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 38 38)" ${tip(pct, label)}/>` : ''}
+    ${pace}
+    <text x="38" y="43" text-anchor="middle" class="goal-ring-pct">${esc(pct)}</text>
   </svg>`;
 }
 
-export function goalsVisual({ state, today, width }) {
+export function goalsVisual({ state, today }) {
   const balances = balancesAt(state, today);
   const withGoals = activeAccounts(state).filter((a) => a.goal);
   if (!withGoals.length) {
@@ -601,46 +613,47 @@ export function goalsVisual({ state, today, width }) {
   }
 
   const progressRows = [];
+  const named = [];
   const tableRows = [];
-  const blocks = withGoals.map((account) => {
+  const tiles = withGoals.map((account) => {
     const entry = balances.get(account.id) || { valuePence: 0 };
     const p = goalProgress(account, entry.valuePence, today);
     if (!p) return '';
     progressRows.push(p);
+    named.push({ name: account.name, p });
     const pct = p.exceeded ? `${Math.round(p.rawPercent)}%` : `${Math.round(p.percent)}%`;
-    const amount = p.isDebt
-      ? `${formatMoney(p.currentPence)} still owed`
-      : `${formatMoney(p.currentPence)} of ${formatMoney(p.targetPence)}`;
-    const facts = [];
-    if (p.remainingPence > 0) facts.push(`${formatMoney(p.remainingPence)} to go`);
-    if (p.timeRemaining && !p.overdue) facts.push(`${describeTimeRemaining(p.timeRemaining)} left`);
-    if (p.overdue) facts.push(`target was ${shortDate(p.targetDate)}`);
-    if (p.rates.achievable && p.remainingPence > 0) facts.push(`${formatMoney(p.rates.perMonthPence)} a month`);
+    const left = p.remainingPence > 0
+      ? `${formatMoney(p.remainingPence, { showPence: false })} ${p.isDebt ? 'left to pay' : 'to go'}`
+      : (p.isDebt ? 'Paid off' : 'Target reached');
+    const when = [];
+    if (p.timeRemaining && !p.overdue && p.remainingPence > 0) when.push(`${describeTimeRemaining(p.timeRemaining)} left`);
+    if (p.overdue) when.push(`target was ${shortDate(p.targetDate)}`);
+    if (p.rates.achievable && p.remainingPence > 0) when.push(`${formatMoney(p.rates.perMonthPence, { showPence: false })} a month`);
     tableRows.push([
       account.name,
       formatMoney(p.currentPence),
       formatMoney(p.targetPence),
       pct,
-      p.pace ? formatMoney(p.pace.expectedPence) : ''
+      p.pace ? formatMoney(p.pace.expectedPence) : '',
+      when.join(', ')
     ]);
     return `
-      <div class="goal-row">
-        <div class="goal-row-head">
-          <span class="goal-row-name">${esc(account.name)}</span>
-          ${statusChip(p.status)}
-        </div>
-        <div class="progress-row" style="margin:0 0 2px"><span>${esc(amount)}</span><span>${esc(pct)}</span></div>
-        <div ${tip(`${pct} reached`, `${account.name}. The upright line is where a straight line says you should be today`)}>
-          ${bulletBar(width, p)}
-        </div>
-        <p class="progress-row" style="justify-content:flex-start">${esc(facts.join(' · '))}</p>
-      </div>`;
+      <li><button type="button" class="goal-tile" data-action="open-account" data-arg="${esc(account.id)}">
+        ${goalRing(p, `${account.name}, ${pct} of the ${p.isDebt ? 'debt paid off' : 'target'}`)}
+        <span class="goal-tile-name">${esc(account.name)}</span>
+        <span class="goal-tile-left">${esc(left)}</span>
+        ${statusChip(p.status)}
+      </button></li>`;
   }).join('');
 
-  const body = `${blocks}
-    <p class="chart-note">The upright line on each bar marks where you would be today on a straight line from the start of the goal to its date.</p>
-    ${tableView('Progress on every goal', ['Goal', 'Saved', 'Target', 'Reached', 'On pace would be'], tableRows)}`;
-  return { title: goalsTitle(progressRows), body };
+  const closest = named.filter((g) => !g.p.reached).sort((a, b) => b.p.fraction - a.p.fraction)[0];
+  const subtitle = closest
+    ? `${closest.name} is closest, ${Math.round(closest.p.percent)} percent ${closest.p.isDebt ? 'paid off' : 'of the way'}`
+    : 'Every goal reached';
+  const body = `<ul class="goal-grid">${tiles}</ul>
+    <p class="chart-note">The notch on each ring marks where you would be today on a straight line from the start of the goal to its date.</p>
+    ${tableView('Progress on every goal', ['Goal', 'Saved', 'Target', 'Reached', 'On pace would be', 'Time and pace'], tableRows)}`;
+  return { title: goalsTitle(progressRows), subtitle, body };
 }
 
 export function columnChart({ rows, width, label, series, reference = null }) {

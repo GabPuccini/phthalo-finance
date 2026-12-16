@@ -2025,3 +2025,24 @@ test('one category month by month, refunds netted', () => {
   assert.equal(S.firstSpendMonth(state, 'expense'), '2026-07');
   assert.equal(S.firstSpendMonth(state, 'income'), null);
 });
+
+test('the Insights layout leads with the category ring, and an untouched first release layout moves to it once', () => {
+  assert.equal(L.DEFAULT_VISUALS[0].id, 'allocation');
+  const first = ['position', 'allocation', 'goals', 'contributions', 'monthlyNet', 'holdings', 'categoryTotals']
+    .map((id, order) => ({ id, enabled: order < 4, order }));
+  const moved = makeStateWith({ visuals: first });
+  assert.deepEqual(moved.visuals.slice(0, 3).map((v) => v.id), ['allocation', 'position', 'goals']);
+  assert.ok(moved.visuals.every((v, i) => v.order === i));
+  assert.equal(moved.visuals.find((v) => v.id === 'holdings').enabled, false);
+  // Loading again changes nothing, and an order the owner chose is kept.
+  assert.deepEqual(L.normaliseState(moved, TODAY).visuals, moved.visuals);
+  const chosen = makeStateWith({ visuals: [{ id: 'goals', enabled: true, order: 0 }, { id: 'position', enabled: true, order: 1 }] });
+  assert.deepEqual(chosen.visuals.slice(0, 2).map((v) => v.id), ['goals', 'position']);
+  // Once moved, putting the bars back first by hand sticks through a reload.
+  const backAgain = { ...moved, visuals: first };
+  assert.deepEqual(L.normaliseState(backAgain, TODAY).visuals.slice(0, 2).map((v) => v.id), ['position', 'allocation']);
+});
+
+function makeStateWith(extra) {
+  return L.normaliseState({ accounts: [], transactions: [], schemaVersion: L.SCHEMA_VERSION, ...extra }, TODAY);
+}
